@@ -82,7 +82,7 @@ export async function CustomerFeedback() {
                     src={f.logo_url}
                     alt={`${f.company} logo`}
                     loading="lazy"
-                    className="mt-4 h-10 w-auto max-w-[140px] object-contain"
+                    className="mt-4 h-14 w-auto max-w-[190px] object-contain"
                   />
                 ) : null}
               </figcaption>
