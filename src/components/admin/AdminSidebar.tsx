@@ -10,8 +10,9 @@ import {
   Settings,
   Newspaper,
   ClipboardList,
-  Bot, // NEW
-  MessagesSquare, // NEW
+  Bot,
+  MessagesSquare,
+  Quote, // NEW — Feedback
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -71,27 +72,28 @@ const navItems = [
     href: "/admin/customers",
     icon: Users,
   },
+  // NEW — customer testimonials ("Smart Choices, Real Value" section)
+  {
+    label: "Feedback",
+    href: "/admin/feedback",
+    icon: Quote,
+  },
   {
     label: "Contact",
     href: "/admin/contact",
     icon: Package,
   },
-  // NEW — live customer conversations (WebSocket inbox)
+  // Live customer conversations (WebSocket inbox)
   {
     label: "Live Chat",
     href: "/admin/live-agent",
     icon: MessagesSquare,
   },
-  // NEW — manage the chatbot's answers + unanswered questions
+  // Manage the chatbot's answers + unanswered questions
   {
     label: "Chatbot",
     href: "/admin/chatbot",
     icon: Bot,
-  },
-  {
-    label: "Settings",
-    href: "/admin/settings",
-    icon: Settings,
   },
 ];
 
