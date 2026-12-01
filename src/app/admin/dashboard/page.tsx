@@ -130,7 +130,7 @@ function StatCard({
             <span
               className={cn(
                 "inline-flex items-center gap-0.5 text-xs font-medium tabular-nums",
-                delta.isPositive ? "text-emerald-600" : "text-red-600",
+                delta.isPositive ? "text-[#00683a]" : "text-red-600",
               )}
             >
               {delta.isPositive ? (
@@ -153,10 +153,10 @@ function StatCard({
 function StatCardSkeleton() {
   return (
     <div className="flex overflow-hidden rounded-2xl border border-forest-deep/10 bg-white/70">
-      <div className="w-1.5 shrink-0 animate-pulse bg-forest-deep/10" />
+      <div className="w-1.5 shrink-0 animate-pulse bg-[#00683a]/10" />
       <div className="min-w-0 flex-1 space-y-3 p-4 sm:p-5">
-        <div className="h-3 w-20 animate-pulse rounded bg-forest-deep/10" />
-        <div className="h-6 w-16 animate-pulse rounded bg-forest-deep/10" />
+        <div className="h-3 w-20 animate-pulse rounded bg-[#00683a]/10" />
+        <div className="h-6 w-16 animate-pulse rounded bg-[#00683a]/10" />
       </div>
     </div>
   );
@@ -298,7 +298,7 @@ export default function AdminDashboardPage() {
                 subLabel={`+${stats.data.customers.last30d} in 30d`}
                 deltaPercent={stats.data.customers.deltaPercent}
                 icon={Users}
-                swatch="bg-emerald-600"
+                swatch="bg-[#00683a]"
               />
               <StatCard
                 label="Institutional products"
@@ -313,7 +313,7 @@ export default function AdminDashboardPage() {
                 value={stats.data.jobListings.total}
                 subLabel={`${stats.data.jobListings.active} active`}
                 icon={Briefcase}
-                swatch="bg-forest-deep"
+                swatch="bg-[#00683a]"
               />
               <StatCard
                 label="Group companies"
@@ -523,7 +523,7 @@ export default function AdminDashboardPage() {
                                 className={cn(
                                   "rounded-full px-2.5 py-1 text-xs font-medium",
                                   submission.is_read
-                                    ? "bg-forest-deep/10 text-forest-deep"
+                                    ? "bg-[#00683a]/10 text-forest-deep"
                                     : "bg-red-100 text-red-700",
                                 )}
                               >
@@ -555,7 +555,7 @@ export default function AdminDashboardPage() {
                         className={cn(
                           "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
                           submission.is_read
-                            ? "bg-forest-deep/10 text-forest-deep"
+                            ? "bg-[#00683a]/10 text-forest-deep"
                             : "bg-red-100 text-red-700",
                         )}
                       >

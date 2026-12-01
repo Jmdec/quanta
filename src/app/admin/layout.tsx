@@ -14,7 +14,7 @@ export default function AdminLayout({
   const [mobileOpen, setMobileOpen] = useState(false); // mobile: drawer open
 
   return (
-    <div className="flex h-[100dvh] overflow-hidden bg-cream/40">
+    <div className="flex h-[100dvh] overflow-hidden bg-[#f7f6f2]">
       <AdminSidebar
         collapsed={collapsed}
         onToggle={() => setCollapsed((v) => !v)}

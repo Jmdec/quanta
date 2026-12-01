@@ -26,7 +26,7 @@ export function FeatureListEditor({ value, onChange }: FeatureListEditorProps) {
     <div className="space-y-2">
       {value.map((feature, index) => (
         <div key={index} className="flex items-center gap-2">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-[#00683a]">
             <Check className="h-3 w-3" />
           </span>
           <input

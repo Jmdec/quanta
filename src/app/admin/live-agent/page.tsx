@@ -261,12 +261,12 @@ export default function AdminLiveChatPage() {
         <span
           className={`flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium ${
             connected
-              ? "bg-emerald-50 text-emerald-700"
+              ? "bg-[#e3efe5] text-[#0b5a32]"
               : "bg-amber-50 text-amber-700"
           }`}
         >
           <span
-            className={`h-2 w-2 rounded-full ${connected ? "bg-emerald-500" : "bg-amber-500"}`}
+            className={`h-2 w-2 rounded-full ${connected ? "bg-[#e3efe5]0" : "bg-amber-500"}`}
           />
           {connected ? "Live" : "Connecting…"}
         </span>
@@ -333,7 +333,7 @@ export default function AdminLiveChatPage() {
                   key={c.id}
                   onClick={() => openConversation(c.id)}
                   className={`relative flex w-full items-start gap-3 border-b border-neutral-100 px-4 py-3.5 text-left transition hover:bg-neutral-50 ${
-                    active ? "bg-emerald-50/70" : ""
+                    active ? "bg-[#e3efe5]/70" : ""
                   }`}
                 >
                   {active && (
@@ -354,7 +354,7 @@ export default function AdminLiveChatPage() {
                       <span
                         className={`shrink-0 text-xs ${
                           unread
-                            ? "font-medium text-emerald-700"
+                            ? "font-medium text-[#0b5a32]"
                             : "text-neutral-400"
                         }`}
                       >
@@ -392,7 +392,7 @@ export default function AdminLiveChatPage() {
         >
           {!selected ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-neutral-50 text-center">
-              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-[#0b5a32]">
                 <MessageSquare className="h-6 w-6" />
               </span>
               <div>
@@ -423,14 +423,14 @@ export default function AdminLiveChatPage() {
                     <span
                       className={`inline-flex items-center gap-1.5 font-medium ${
                         selected.status === "open"
-                          ? "text-emerald-700"
+                          ? "text-[#0b5a32]"
                           : "text-neutral-500"
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
                           selected.status === "open"
-                            ? "bg-emerald-500"
+                            ? "bg-[#e3efe5]0"
                             : "bg-neutral-400"
                         }`}
                       />

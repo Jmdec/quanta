@@ -185,7 +185,7 @@ const [department, setDepartment] = useState<
         <span
           className={`rounded-full px-2.5 py-1 text-xs font-medium ${
             job.is_active
-              ? "bg-emerald-50 text-emerald-700"
+              ? "bg-[#e3efe5] text-[#0b5a32]"
               : "bg-gray-100 text-gray-500"
           }`}
         >
@@ -197,7 +197,7 @@ const [department, setDepartment] = useState<
 
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-6xl">
+      <div className="w-full">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold text-gray-900">

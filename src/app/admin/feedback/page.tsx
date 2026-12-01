@@ -36,7 +36,7 @@ function errorMessage(json: ApiResponse<unknown> | null, fallback: string) {
 
 function Avatar({ name }: { name: string }) {
   return (
-    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-semibold text-white">
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#00683a] text-sm font-semibold text-white">
       {name.trim().charAt(0).toUpperCase() || "?"}
     </span>
   );
@@ -223,7 +223,7 @@ export default function AdminFeedbacksPage() {
         <span
           className={`rounded-full px-2.5 py-1 text-xs font-medium ${
             f.is_active
-              ? "bg-emerald-50 text-emerald-700"
+              ? "bg-[#e3efe5] text-[#0b5a32]"
               : "bg-gray-100 text-gray-500"
           }`}
         >
@@ -240,7 +240,7 @@ export default function AdminFeedbacksPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-6xl">
+      <div className="w-full">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold text-gray-900">Feedback</h1>
@@ -252,7 +252,7 @@ export default function AdminFeedbacksPage() {
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#00683a] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#04472a]"
           >
             <Plus className="h-4 w-4" />
             Add feedback
@@ -575,7 +575,7 @@ function FeedbackFormDialog({
                 type="checkbox"
                 checked={isActive}
                 onChange={(e) => setIsActive(e.target.checked)}
-                className="h-4 w-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                className="h-4 w-4 rounded border-gray-300 text-[#00683a] focus:ring-[#00a651]"
               />
               Show on the website
             </label>
@@ -593,7 +593,7 @@ function FeedbackFormDialog({
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="rounded-lg bg-[#00683a] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#04472a] disabled:opacity-50"
             >
               {saving ? "Saving…" : isEdit ? "Save changes" : "Create"}
             </button>
