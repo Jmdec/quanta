@@ -1,7 +1,7 @@
 // File: components/sections/customer-feedback.tsx
-import { Quote } from "lucide-react";
 import { getApiUrl } from "@/lib/api-url";
 import type { Feedback } from "@/types/feedback";
+import { FeedbackSlider } from "./feedback-slider";
 
 // Async server component: fetches active testimonials straight from Laravel.
 // If the request fails or there's nothing to show, the section is skipped
@@ -10,7 +10,8 @@ async function getFeedbacks(): Promise<Feedback[]> {
   try {
     const res = await fetch(`${getApiUrl()}/api/v1/feedbacks`, {
       headers: { Accept: "application/json" },
-      next: { revalidate: 60 },
+      // Cached for 60s, and can be cleared instantly with revalidateTag("feedbacks")
+      next: { revalidate: 60, tags: ["feedbacks"] },
     });
     if (!res.ok) return [];
     const json: { success?: boolean; data?: Feedback[] } = await res.json();
@@ -39,56 +40,7 @@ export async function CustomerFeedback() {
           </p>
         </div>
 
-        {/* 1 column on mobile, 2 on tablet, 3 on desktop */}
-        <div className="mt-8 grid grid-cols-1 gap-5 sm:mt-12 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
-          {feedbacks.map((f) => (
-            <figure
-              key={f.id}
-              className="flex min-w-0 flex-col rounded-xl border border-gray-100 bg-white p-5 text-center shadow-lg sm:p-6 lg:p-8"
-            >
-              {/* Quote marks sit in the normal flow (no absolute positioning),
-                  so they can never overlap the text or overflow on mobile. */}
-              <div className="flex flex-1 flex-col">
-                <Quote
-                  aria-hidden="true"
-                  className="h-6 w-6 shrink-0 fill-emerald-200 text-emerald-200"
-                />
-                <blockquote className="my-3 flex-1 break-words text-sm italic leading-relaxed text-gray-600">
-                  {f.quote}
-                </blockquote>
-                <Quote
-                  aria-hidden="true"
-                  className="h-6 w-6 shrink-0 self-end rotate-180 fill-emerald-200 text-emerald-200"
-                />
-              </div>
-
-              <figcaption className="mt-6 flex flex-col items-center">
-                <span
-                  aria-hidden="true"
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-600 text-sm font-semibold text-white"
-                >
-                  {f.name.trim().charAt(0).toUpperCase()}
-                </span>
-                <p className="mt-3 text-sm font-semibold text-gray-900">
-                  {f.name}
-                </p>
-                <p className="mt-1 text-xs text-gray-500">
-                  {f.position}, {f.company}
-                </p>
-                {/* Logo only renders when one was uploaded in the admin */}
-                {f.logo_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={f.logo_url}
-                    alt={`${f.company} logo`}
-                    loading="lazy"
-                    className="mt-4 h-14 w-auto max-w-[190px] object-contain"
-                  />
-                ) : null}
-              </figcaption>
-            </figure>
-          ))}
-        </div>
+        <FeedbackSlider feedbacks={feedbacks} />
       </div>
     </section>
   );

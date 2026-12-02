@@ -8,7 +8,7 @@ export async function GET() {
   try {
     const res = await fetch(`${getApiUrl()}/api/v1/feedbacks`, {
       headers: { Accept: "application/json" },
-      next: { revalidate: 60 },
+      cache: "no-store",
     });
     return await forwardJson(res);
   } catch (error) {
