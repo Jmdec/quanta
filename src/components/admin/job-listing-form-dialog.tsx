@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, X } from "lucide-react";
+import { Loader2, Plus, X } from "lucide-react";
 import {
   DEPARTMENTS,
   JobListing,
   JobListingFormValues,
+  JobListingSection,
 } from "@/types/job-listing";
 import { BulletListField } from "@/components/admin/bullet-list-field";
 
@@ -23,10 +24,7 @@ const emptyValues: JobListingFormValues = {
   location: "",
   department: DEPARTMENTS[0],
   job_summary: "",
-  education: [""],
-  work_experience: [""],
-  competencies_skills: [""],
-  key_responsibilities: [""],
+  sections: [],
   is_active: true,
 };
 
@@ -43,6 +41,19 @@ function cleanList(items: string[]): string[] {
   return items.map((i) => i.trim()).filter((i) => i.length > 0);
 }
 
+function legacySectionsFrom(initialData: JobListing): JobListingSection[] {
+  const legacyFields: [string, string[] | undefined][] = [
+    ["Key Responsibilities", initialData.key_responsibilities],
+    ["Education", initialData.education],
+    ["Work Experience", initialData.work_experience],
+    ["Competencies and Skills", initialData.competencies_skills],
+  ];
+
+  return legacyFields.flatMap(([title, items]) =>
+    items?.length ? [{ title, items: [...items] }] : [],
+  );
+}
+
 function initialValuesFrom(
   initialData: JobListing | null | undefined,
 ): JobListingFormValues {
@@ -53,18 +64,24 @@ function initialValuesFrom(
     location: initialData.location,
     department: initialData.department,
     job_summary: initialData.job_summary ?? "",
-    education: initialData.education.length ? initialData.education : [""],
-    work_experience: initialData.work_experience.length
-      ? initialData.work_experience
-      : [""],
-    competencies_skills: initialData.competencies_skills.length
-      ? initialData.competencies_skills
-      : [""],
-    key_responsibilities: initialData.key_responsibilities.length
-      ? initialData.key_responsibilities
-      : [""],
+    sections:
+      initialData.sections?.length > 0
+        ? initialData.sections.map((section) => ({
+            title: section.title,
+            items: [...section.items],
+          }))
+        : legacySectionsFrom(initialData),
     is_active: initialData.is_active ?? true,
   };
+}
+
+function cleanSections(sections: JobListingSection[]): JobListingSection[] {
+  return sections
+    .map((section) => ({
+      title: section.title.trim(),
+      items: cleanList(section.items),
+    }))
+    .filter((section) => section.title !== "" || section.items.length > 0);
 }
 
 const fieldClass =
@@ -119,14 +136,20 @@ function JobListingForm({
     }));
   }
 
+  function updateSection(index: number, patch: Partial<JobListingSection>) {
+    setValues((prev) => ({
+      ...prev,
+      sections: prev.sections.map((section, i) =>
+        i === index ? { ...section, ...patch } : section,
+      ),
+    }));
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     onSubmit({
       ...values,
-      education: cleanList(values.education),
-      work_experience: cleanList(values.work_experience),
-      competencies_skills: cleanList(values.competencies_skills),
-      key_responsibilities: cleanList(values.key_responsibilities),
+      sections: cleanSections(values.sections),
     });
   }
 
@@ -237,41 +260,65 @@ function JobListingForm({
           />
         </div>
 
-        <BulletListField
-          label="Education"
-          items={values.education}
-          onChange={(education) =>
-            setValues((prev) => ({ ...prev, education }))
-          }
-          placeholder="e.g. Bachelor's degree in Accounting, Finance, or related field"
-        />
-
-        <BulletListField
-          label="Work Experience"
-          items={values.work_experience}
-          onChange={(work_experience) =>
-            setValues((prev) => ({ ...prev, work_experience }))
-          }
-          placeholder="e.g. 2–5 years of experience in business control or related role"
-        />
-
-        <BulletListField
-          label="Competencies and Skills"
-          items={values.competencies_skills}
-          onChange={(competencies_skills) =>
-            setValues((prev) => ({ ...prev, competencies_skills }))
-          }
-          placeholder="e.g. Budgeting and forecasting"
-        />
-
-        <BulletListField
-          label="Key Responsibilities"
-          items={values.key_responsibilities}
-          onChange={(key_responsibilities) =>
-            setValues((prev) => ({ ...prev, key_responsibilities }))
-          }
-          placeholder="e.g. Prepare and monitor budgets, forecasts, and financial reports"
-        />
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-medium text-gray-800">
+              Job details sections
+            </h3>
+            <button
+              type="button"
+              onClick={() =>
+                setValues((prev) => ({
+                  ...prev,
+                  sections: [...prev.sections, { title: "", items: [""] }],
+                }))
+              }
+              className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-100"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add section
+            </button>
+          </div>
+          {values.sections.map((section, index) => (
+            <div
+              key={index}
+              className="space-y-3 rounded-xl border border-gray-200 p-4"
+            >
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  required={section.items.some((item) => item.trim() !== "")}
+                  value={section.title}
+                  onChange={(e) =>
+                    updateSection(index, { title: e.target.value })
+                  }
+                  className={fieldClass}
+                  placeholder="Section title, e.g. Responsibilities"
+                  aria-label={`Section ${index + 1} title`}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setValues((prev) => ({
+                      ...prev,
+                      sections: prev.sections.filter((_, i) => i !== index),
+                    }))
+                  }
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-red-600"
+                  aria-label={`Remove section ${index + 1}`}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <BulletListField
+                label="Items"
+                items={section.items}
+                onChange={(items) => updateSection(index, { items })}
+                placeholder="Add a job detail…"
+              />
+            </div>
+          ))}
+        </div>
 
         <label className="flex items-center gap-2 text-sm text-gray-800">
           <input

@@ -12,6 +12,7 @@ const APPLY_ENDPOINT =
   process.env.NEXT_PUBLIC_APPLY_ENDPOINT ?? "/api/careers/apply";
 
 const MAX_CV_BYTES = 16 * 1024 * 1024;
+const APPLY_TIMEOUT_MS = 120_000;
 const ALLOWED_EXT = [".odf", ".pdf", ".doc", ".docx"];
 
 const STEPS = [
@@ -118,8 +119,18 @@ export function ApplicationForm({
 
     setStatus("sending");
     setMessage("");
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(
+      () => controller.abort(),
+      APPLY_TIMEOUT_MS,
+    );
+
     try {
-      const res = await fetch(APPLY_ENDPOINT, { method: "POST", body: fd });
+      const res = await fetch(APPLY_ENDPOINT, {
+        method: "POST",
+        body: fd,
+        signal: controller.signal,
+      });
       if (!res.ok) {
         // Surface Laravel's first validation message when there is one
         const data = await res.json().catch(() => null);
@@ -139,12 +150,21 @@ export function ApplicationForm({
       );
     } catch (err) {
       setStatus("error");
+      if (controller.signal.aborted) {
+        setMessage(
+          "This is taking longer than expected, and we couldn’t confirm whether your application was received. Please contact careers@quantapaper.com before trying again.",
+        );
+        return;
+      }
+
       const detail =
         err instanceof Error && !/^\d+$/.test(err.message) ? err.message : "";
       setMessage(
         detail ||
           "We couldn’t send your application. Check your connection and try again, or email careers@quantapaper.com.",
       );
+    } finally {
+      window.clearTimeout(timeoutId);
     }
   }
 

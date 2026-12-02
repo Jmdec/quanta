@@ -78,7 +78,7 @@ export function JobDetail({ job }: { job: Job }) {
           */}
           <div className="grid gap-10 lg:grid-cols-[1fr_480px] lg:items-start">
             <aside className="order-1 lg:order-2 lg:sticky lg:top-10">
-              <JobApplicationForm jobTitle={job.title} />
+              <JobApplicationForm job={job} />
             </aside>
 
             <div className="order-2 lg:order-1">

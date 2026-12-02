@@ -1,50 +1,82 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { Factory, Store, Building2, HeartHandshake } from "lucide-react";
+import { Building2 } from "lucide-react";
 import { GroupOfCompaniesSkeleton } from "../skeleton/HomeSkeleton";
+import type {
+  ApiListResponse,
+  ContentBlock,
+  GroupCompany,
+} from "@/types/group-company";
 
-const companies = [
-  {
-    name: "Quanta Paper Corporation",
-    industry: "Paper Manufacturing",
-    description:
-      "Produces eco-friendly tissue, napkins, and paper towels from recycled fiber, plus premium tissue from FSC-certified virgin pulp.",
-    icon: Factory,
-  },
-  {
-    name: "Quanta Paper Marketing, Inc.",
-    industry: "Retail Distribution & Marketing",
-    description:
-      "Moves a broad portfolio — tissue, baby and feminine care, oral care, and cleaning products — through a nationwide retail network.",
-    icon: Store,
-  },
-  {
-    name: "Eco Hygiene Institutional Sales Corp.",
-    industry: "Institutional Sales",
-    description:
-      "Supplies hotels, hospitals, and government offices with customized tissue, hygiene, and cleaning solutions.",
-    icon: Building2,
-  },
-  {
-    name: "Quanta Foundation, Inc.",
-    industry: "Corporate Social Responsibility",
-    description:
-      "Funds school feeding and scholarship programs alongside environmental initiatives, backed by a share of Quanta's sales.",
-    icon: HeartHandshake,
-  },
-];
+function getDescription(content: ContentBlock[]): string {
+  return content
+    .flatMap((block) => {
+      switch (block.type) {
+        case "paragraph":
+          return [block.text];
+        case "heading":
+          return [block.text];
+        case "bullets":
+        case "cards":
+          return block.items;
+        case "columns":
+          return block.items.map((item) => `${item.title}: ${item.text}`);
+        case "stats":
+          return block.items.map((item) => `${item.value} ${item.label}`);
+        case "image":
+          return [];
+      }
+    })
+    .map((text) => text.trim())
+    .filter(Boolean)
+    .join(" ");
+}
 
 export function GroupOfCompanies() {
+  const [companies, setCompanies] = useState<GroupCompany[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  if (isLoading) {
-    setTimeout(() => setIsLoading(false), 4000);
-    return <GroupOfCompaniesSkeleton />;
-  }
+  useEffect(() => {
+    let ignore = false;
+
+    async function loadCompanies() {
+      try {
+        const response = await fetch("/api/group-companies", {
+          cache: "no-store",
+        });
+        const json: ApiListResponse<GroupCompany> = await response.json();
+
+        if (!response.ok || !json.success || !Array.isArray(json.data)) {
+          throw new Error(json.message || "Failed to load group companies.");
+        }
+
+        if (!ignore) setCompanies(json.data);
+      } catch (err) {
+        if (!ignore) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Failed to load group companies.",
+          );
+        }
+      } finally {
+        if (!ignore) setIsLoading(false);
+      }
+    }
+
+    loadCompanies();
+
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  if (isLoading) return <GroupOfCompaniesSkeleton />;
 
   return (
     <section className="relative overflow-hidden bg-[var(--color-cream)] py-24 px-6 md:px-16">
@@ -83,14 +115,20 @@ export function GroupOfCompanies() {
             <div className="pointer-events-none absolute left-[12.5%] right-[12.5%] top-[15px] hidden h-px border-t border-dashed border-[var(--color-sun)]/50 md:block" />
           </motion.div>
           <div className="grid items-start gap-8 grid-cols-1 sm:grid-cols-2 md:grid-cols-2 xl:grid-cols-4">
-            {companies.map((company, index) => {
-              const Icon = company.icon;
-              return (
+            {error ? (
+              <p className="col-span-full text-center text-sm text-[var(--color-forest-deep)]">
+                {error}
+              </p>
+            ) : companies.length === 0 ? (
+              <p className="col-span-full text-center text-sm text-[var(--color-forest-deep)]">
+                No active companies to show yet.
+              </p>
+            ) : (
+              companies.map((company, index) => (
                 <motion.div
-                  key={index}
+                  key={company.id}
                   initial={{ opacity: 0, y: 200 }}
                   whileInView={{ opacity: 1, y: 0 }}
-                  // transition={{ duration: 0.5 }}
                   transition={{
                     duration: 0.8,
                     delay: index * 0.2,
@@ -98,14 +136,11 @@ export function GroupOfCompanies() {
                   }}
                   viewport={{ once: true, amount: 0.3 }}
                 >
-                  <div
-                    key={company.name}
-                    className="flex flex-col items-center gap-3"
-                  >
+                  <div className="flex flex-col items-center gap-3">
                     <span className="relative z-10 mb-6 h-[9px] w-[9px] rounded-full bg-[var(--color-sun)]" />
 
                     <div
-                      className="group flex w-full max-h-[300px] h-[300px] flex-col gap-3 rounded-2xl p-7 text-left shadow-lg transition-transform duration-300 hover:-translate-y-1"
+                      className="group flex h-[300px] max-h-[300px] w-full flex-col gap-3 rounded-2xl p-7 text-left shadow-lg transition-transform duration-300 hover:-translate-y-1"
                       style={
                         {
                           background:
@@ -114,22 +149,24 @@ export function GroupOfCompanies() {
                       }
                     >
                       <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--color-sun)]/40 bg-white/5">
-                        <Icon className="h-5 w-5 text-[var(--color-sun-light)]" />
+                        <Building2 className="h-5 w-5 text-[var(--color-sun-light)]" />
                       </span>
                       <h3 className="font-serif text-lg leading-snug text-[var(--color-cream)]">
-                        {company.name}
+                        {company.full_name}
                       </h3>
-                      <p className="text-sm font-medium text-[var(--color-sun-light)]">
-                        {company.industry}
-                      </p>
-                      <p className="text-sm leading-relaxed text-[var(--color-cream)]/70">
-                        {company.description}
+                      {company.tagline && (
+                        <p className="text-sm font-medium text-[var(--color-sun-light)]">
+                          {company.tagline}
+                        </p>
+                      )}
+                      <p className="line-clamp-4 text-sm leading-relaxed text-[var(--color-cream)]/70">
+                        {getDescription(company.content) || company.short_name}
                       </p>
                     </div>
                   </div>
                 </motion.div>
-              );
-            })}
+              ))
+            )}
           </div>
         </div>
 
