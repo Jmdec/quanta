@@ -159,7 +159,7 @@ export default function AdminContactSubmissionsPage() {
           {s.is_read ? (
             <MailOpen className="h-4 w-4 shrink-0 text-gray-400" />
           ) : (
-            <Mail className="h-4 w-4 shrink-0 text-emerald-600" />
+            <Mail className="h-4 w-4 shrink-0 text-[#00683a]" />
           )}
           <div>
             <p
@@ -184,7 +184,7 @@ export default function AdminContactSubmissionsPage() {
         <span
           className={`rounded-full px-2.5 py-1 text-xs font-medium ${
             s.email_sent
-              ? "bg-emerald-50 text-emerald-700"
+              ? "bg-[#e3efe5] text-[#0b5a32]"
               : "bg-red-50 text-red-600"
           }`}
         >
@@ -205,7 +205,7 @@ export default function AdminContactSubmissionsPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-6xl">
+      <div className="w-full">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">
             Contact Submissions

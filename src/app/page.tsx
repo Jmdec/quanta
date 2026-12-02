@@ -1,3 +1,4 @@
+// File: app/page.tsx
 import { Suspense } from "react";
 import { Hero } from "@/components/sections/hero";
 import { SolutionsPicker } from "@/components/sections/solutions-picker";
@@ -9,6 +10,7 @@ import { BrandsShowcaseSkeleton } from "@/components/skeleton/HomeSkeleton";
 import { FlagshipProduct } from "@/components/sections/flagship-product";
 
 import { OurCustomers } from "@/components/sections/our-customers";
+import { CustomerFeedback } from "@/components/sections/customer-feedback";
 import { Certifications } from "@/components/sections/certifications";
 import { Newsroom } from "@/components/sections/newsroom";
 import { CtaBanner } from "@/components/sections/cta-banner";
@@ -27,6 +29,11 @@ export default function Home() {
       <FlagshipProduct />
       <Certifications />
       <OurCustomers />
+
+      {/* async server component (fetches /api/v1/feedbacks), so it gets its own Suspense */}
+      <Suspense fallback={null}>
+        <CustomerFeedback />
+      </Suspense>
 
       {/* async server component (fetches /api/news), so it gets its own Suspense */}
       <Suspense fallback={null}>
