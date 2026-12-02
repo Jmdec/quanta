@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 // domains, set NEXT_PUBLIC_CONTACT_ENDPOINT=https://your-api.com/api/inquiries
 const CONTACT_ENDPOINT =
   process.env.NEXT_PUBLIC_CONTACT_ENDPOINT ?? "/api/inquiries";
+const CONTACT_TIMEOUT_MS = 120_000;
 
 // Must match the topics in App\Models\Inquiry::TOPICS (Laravel validates them
 // and decides which team mailbox receives the inquiry).
@@ -45,6 +46,12 @@ export function ContactForm() {
 
     setStatus("sending");
     setMessage("");
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(
+      () => controller.abort(),
+      CONTACT_TIMEOUT_MS,
+    );
+
     try {
       const res = await fetch(CONTACT_ENDPOINT, {
         method: "POST",
@@ -53,6 +60,7 @@ export function ContactForm() {
           Accept: "application/json",
         },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
 
       if (!res.ok) {
@@ -71,12 +79,21 @@ export function ContactForm() {
       );
     } catch (err) {
       setStatus("error");
+      if (controller.signal.aborted) {
+        setMessage(
+          "This is taking longer than expected, and we couldn’t confirm whether your inquiry was received. Please contact wecare@quantapaper.com before trying again.",
+        );
+        return;
+      }
+
       const detail =
         err instanceof Error && !/^\d+$/.test(err.message) ? err.message : "";
       setMessage(
         detail ||
           "We couldn’t send your inquiry. Check your connection and try again, or email wecare@quantapaper.com.",
       );
+    } finally {
+      window.clearTimeout(timeoutId);
     }
   }
 

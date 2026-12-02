@@ -1,5 +1,10 @@
 export const DEPARTMENTS = ["Corporate", "Logistics & Operations"] as const;
 
+export interface JobListingSection {
+  title: string;
+  items: string[];
+}
+
 export interface JobListing {
   id: number;
   title: string;
@@ -7,10 +12,11 @@ export interface JobListing {
   location: string;
   department: (typeof DEPARTMENTS)[number];
   job_summary: string | null;
-  education: string[];
-  work_experience: string[];
-  competencies_skills: string[];
-  key_responsibilities: string[];
+  sections: JobListingSection[];
+  education?: string[];
+  work_experience?: string[];
+  competencies_skills?: string[];
+  key_responsibilities?: string[];
   is_active: boolean;
   created_at?: string;
   updated_at?: string;
@@ -22,10 +28,7 @@ export interface JobListingFormValues {
   location: string;
   department: (typeof DEPARTMENTS)[number];
   job_summary: string;
-  education: string[];
-  work_experience: string[];
-  competencies_skills: string[];
-  key_responsibilities: string[];
+  sections: JobListingSection[];
   is_active: boolean;
 }
 

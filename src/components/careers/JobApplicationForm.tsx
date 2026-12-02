@@ -1,29 +1,130 @@
 "use client";
 
-import * as React from "react";
+import { useId, useState, type FormEvent } from "react";
 import { UploadCloud } from "lucide-react";
+import type { Job } from "@/lib/jobs-data";
 
-export function JobApplicationForm({ jobTitle }: { jobTitle: string }) {
-  const [submitted, setSubmitted] = React.useState(false);
-  const [cvFileName, setCvFileName] = React.useState<string | null>(null);
-  const [pictureFileName, setPictureFileName] = React.useState<string | null>(
-    null,
-  );
+const APPLY_ENDPOINT =
+  process.env.NEXT_PUBLIC_APPLY_ENDPOINT ?? "/api/careers/apply";
+const MAX_CV_BYTES = 16 * 1024 * 1024;
+const APPLY_TIMEOUT_MS = 120_000;
+const ALLOWED_EXT = [".odf", ".pdf", ".doc", ".docx"];
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    // Wire this up to your backend / API route / email service.
-    setSubmitted(true);
+type Status = "idle" | "sending" | "sent" | "error";
+type ApplyResponse = {
+  success?: boolean;
+  message?: string;
+  errors?: Record<string, string[]>;
+};
+
+export function JobApplicationForm({
+  job,
+}: {
+  job: Pick<Job, "title" | "slug" | "location">;
+}) {
+  const [status, setStatus] = useState<Status>("idle");
+  const [message, setMessage] = useState("");
+  const [cvFile, setCvFile] = useState<File | null>(null);
+
+  function handleCvChange(file: File | null) {
+    setMessage("");
+    if (!file) {
+      setCvFile(null);
+      return;
+    }
+
+    const extension = `.${file.name.split(".").pop()?.toLowerCase() ?? ""}`;
+    if (!ALLOWED_EXT.includes(extension)) {
+      setCvFile(null);
+      setStatus("error");
+      setMessage("Please upload your CV as .odf, .pdf, .doc, or .docx.");
+      return;
+    }
+    if (file.size > MAX_CV_BYTES) {
+      setCvFile(null);
+      setStatus("error");
+      setMessage("Your CV is larger than 16 MB. Please upload a smaller file.");
+      return;
+    }
+
+    setCvFile(file);
+    setStatus("idle");
   }
 
-  if (submitted) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    if (!cvFile) {
+      setStatus("error");
+      setMessage("Please upload your CV before submitting.");
+      return;
+    }
+
+    const formData = new FormData(form);
+    formData.set("position", job.title);
+    formData.set("location", job.location);
+    formData.set("job_slug", job.slug);
+    formData.set("cv", cvFile);
+
+    setStatus("sending");
+    setMessage("");
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(
+      () => controller.abort(),
+      APPLY_TIMEOUT_MS,
+    );
+
+    try {
+      const response = await fetch(APPLY_ENDPOINT, {
+        method: "POST",
+        body: formData,
+        signal: controller.signal,
+      });
+      const data: ApplyResponse | null = await response
+        .json()
+        .catch(() => null);
+
+      if (!response.ok || data?.success === false) {
+        const firstError = data?.errors
+          ? Object.values(data.errors).flat()[0]
+          : undefined;
+        throw new Error(firstError || data?.message || String(response.status));
+      }
+
+      form.reset();
+      setCvFile(null);
+      setStatus("sent");
+      setMessage(
+        "Application sent. Our HR team will contact you if your profile matches the role.",
+      );
+    } catch (err) {
+      setStatus("error");
+      if (controller.signal.aborted) {
+        setMessage(
+          "This is taking longer than expected, and we couldn’t confirm whether your application was received. Please contact careers@quantapaper.com before trying again.",
+        );
+        return;
+      }
+
+      const detail =
+        err instanceof Error && !/^\d+$/.test(err.message) ? err.message : "";
+      setMessage(
+        detail ||
+          "We couldn’t send your application. Check your connection and try again, or email careers@quantapaper.com.",
+      );
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
+  }
+
+  if (status === "sent") {
     return (
       <div className="rounded-2xl bg-[var(--mist)] p-8 text-center ring-1 ring-[var(--leaf)]/15">
         <h3 className="font-[var(--font-display)] text-xl italic text-[var(--forest-deep)]">
           Thank you for applying!
         </h3>
         <p className="mt-2 font-[var(--font-body)] text-sm text-[var(--ink)]/70">
-          Our HR team will review your application for {jobTitle} and reach out
+          Our HR team will review your application for {job.title} and reach out
           if you&apos;re shortlisted.
         </p>
       </div>
@@ -36,18 +137,18 @@ export function JobApplicationForm({ jobTitle }: { jobTitle: string }) {
         Job Application
       </h2>
       <p className="mt-2 font-[var(--font-body)] text-sm text-[var(--ink)]/70">
-        Applying for: <span className="font-semibold">{jobTitle}</span>
+        Applying for: <span className="font-semibold">{job.title}</span>
       </p>
 
       <form onSubmit={handleSubmit} className="mt-8 space-y-6">
         <div className="grid gap-6 sm:grid-cols-3">
-          <Field label="First Name" name="firstName" required />
-          <Field label="Last Name" name="lastName" required />
-          <Field label="Middle Name" name="middleName" />
+          <Field label="First Name" name="first_name" required />
+          <Field label="Last Name" name="last_name" required />
+          <Field label="Middle Name" name="middle_name" />
         </div>
 
         <div className="grid gap-6 sm:grid-cols-2">
-          <Field label="Contact Number" name="contact" type="tel" required />
+          <Field label="Contact Number" name="phone" type="tel" required />
           <Field label="Email" name="email" type="email" required />
         </div>
 
@@ -55,30 +156,33 @@ export function JobApplicationForm({ jobTitle }: { jobTitle: string }) {
           label="Upload your CV"
           hint="One file only. 16 MB limit. Allowed types: odf, pdf, doc, docx."
           accept=".odf,.pdf,.doc,.docx"
-          fileName={cvFileName}
-          onFileName={setCvFileName}
+          fileName={cvFile?.name ?? null}
+          onFileChange={handleCvChange}
         />
 
-        <FileField
-          label="Attach Picture (maximum file size 2MB)"
-          hint="One file only. 2 MB limit. Allowed types: jpg, jpeg, png."
-          accept=".jpg,.jpeg,.png"
-          fileName={pictureFileName}
-          onFileName={setPictureFileName}
-        />
-
-        <Field
-          label="Desired Position"
-          name="desiredPosition"
-          defaultValue={jobTitle}
-        />
+        <div className="rounded-lg bg-[var(--mist)] px-4 py-3 font-[var(--font-body)] text-sm text-[var(--ink)]/85">
+          <p>
+            Desired Position: <span className="font-semibold">{job.title}</span>
+          </p>
+          <p className="mt-1">
+            Location: <span className="font-semibold">{job.location}</span>
+          </p>
+        </div>
 
         <button
           type="submit"
+          disabled={status === "sending"}
           className="inline-flex items-center justify-center rounded-full bg-[var(--leaf)] px-8 py-3 font-[var(--font-body)] text-sm font-semibold text-[var(--forest-deep)] transition-transform hover:scale-[1.02]"
         >
-          Submit
+          {status === "sending" ? "Sending…" : "Submit"}
         </button>
+        <p
+          role="status"
+          aria-live="polite"
+          className={`text-sm ${status === "error" ? "text-red-700" : "text-[var(--ink)]/70"}`}
+        >
+          {message}
+        </p>
       </form>
     </div>
   );
@@ -119,15 +223,15 @@ function FileField({
   hint,
   accept,
   fileName,
-  onFileName,
+  onFileChange,
 }: {
   label: string;
   hint: string;
   accept: string;
   fileName: string | null;
-  onFileName: (name: string | null) => void;
+  onFileChange: (file: File | null) => void;
 }) {
-  const inputId = React.useId();
+  const inputId = useId();
 
   return (
     <div>
@@ -144,10 +248,11 @@ function FileField({
         </span>
         <input
           id={inputId}
+          name="cv"
           type="file"
           accept={accept}
           className="sr-only"
-          onChange={(e) => onFileName(e.target.files?.[0]?.name ?? null)}
+          onChange={(e) => onFileChange(e.target.files?.[0] ?? null)}
         />
       </label>
       <p className="mt-1.5 font-[var(--font-body)] text-xs text-[var(--ink)]/50">

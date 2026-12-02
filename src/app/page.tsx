@@ -3,6 +3,7 @@ import { Hero } from "@/components/sections/hero";
 import { SolutionsPicker } from "@/components/sections/solutions-picker";
 import { OurStory } from "@/components/sections/our-story";
 import { QuantaPromise } from "@/components/sections/quanta-promise";
+import { GroupOfCompanies } from "@/components/sections/group-of-companies";
 import { BrandsShowcase } from "@/components/sections/brands-showcase";
 import { BrandsShowcaseSkeleton } from "@/components/skeleton/HomeSkeleton";
 import { FlagshipProduct } from "@/components/sections/flagship-product";
@@ -19,6 +20,7 @@ export default function Home() {
       <SolutionsPicker />
       <OurStory />
       <QuantaPromise />
+      <GroupOfCompanies />
       <Suspense fallback={<BrandsShowcaseSkeleton />}>
         <BrandsShowcase />
       </Suspense>
