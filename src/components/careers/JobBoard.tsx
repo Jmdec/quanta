@@ -2,13 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowUpRight,
-  Briefcase,
-  ChevronDown,
-  MapPin,
-  Search,
-} from "lucide-react";
+import { ArrowUpRight, ChevronDown, MapPin, Search } from "lucide-react";
 import type { Job } from "@/lib/jobs-data";
 
 /* ── Detail sections ─────────────────────────────────────────────
@@ -40,6 +34,32 @@ function getSections(job: Job) {
 
 const dept = (j: Job) => String(j.department);
 
+// Fixed location options shown in the filter
+const LOCATION_OPTIONS = [
+  "Mandaluyong",
+  "Pampanga",
+  "Tacloban",
+  "Iloilo",
+  "Cebu",
+  "Bacolod",
+  "Cagayan de Oro",
+  "Davao",
+];
+
+// "Mandaluyong/Pampanga" -> ["Mandaluyong", "Pampanga"]
+const splitLocations = (loc: string) =>
+  loc
+    .split(/[\/,]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+// A job with multiple locations matches any one of them
+const matchesLocation = (j: Job, selected: string) =>
+  !selected ||
+  splitLocations(j.location).some(
+    (l) => l.toLowerCase() === selected.toLowerCase(),
+  );
+
 /* ── Detail panel ─────────────────────────────────────────────── */
 function JobDetail({
   job,
@@ -59,7 +79,8 @@ function JobDetail({
           {job.title}
         </h3>
         <p className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1.5 text-[11px] font-bold">
-          <MapPin className="h-3 w-3" aria-hidden /> {job.location}
+          <MapPin className="h-3 w-3" aria-hidden />{" "}
+          {splitLocations(job.location).join(" / ")}
         </p>
         <div className="mt-6">
           <button
@@ -155,30 +176,19 @@ export function JobBoard({
 }) {
   const [query, setQuery] = useState("");
   const [location, setLocation] = useState("");
-  const [department, setDepartment] = useState("");
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
-
-  const locations = useMemo(
-    () => [...new Set(jobs.map((j) => j.location))].sort(),
-    [jobs],
-  );
-  const departments = useMemo(
-    () => [...new Set(jobs.map(dept))].sort(),
-    [jobs],
-  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return jobs.filter(
       (j) =>
-        (!location || j.location === location) &&
-        (!department || dept(j) === department) &&
+        matchesLocation(j, location) &&
         (!q ||
           j.title.toLowerCase().includes(q) ||
           dept(j).toLowerCase().includes(q) ||
           j.location.toLowerCase().includes(q)),
     );
-  }, [jobs, query, location, department]);
+  }, [jobs, query, location]);
 
   // If the selected job gets filtered out, fall back to the first result
   const selected =
@@ -196,8 +206,8 @@ export function JobBoard({
               Be part of our <span className="text-[#329f3c]">Q</span>mmunity
             </h2>
             <p className="mt-4 max-w-lg text-sm leading-[1.9] text-[#5b6460]">
-              Explore openings by team and work location. Select a role to read
-              its full details, then apply directly for that position.
+              Explore openings by work location. Select a role to read its full
+              details, then apply directly for that position.
             </p>
           </div>
           <p className="self-start rounded-full bg-[#e4f0e7] px-4 py-2.5 text-[11px] font-bold text-[#0f4a2c] md:self-end">
@@ -206,8 +216,8 @@ export function JobBoard({
           </p>
         </div>
 
-        {/* Filters */}
-        <div className="mt-10 grid gap-3 md:grid-cols-[1.6fr_0.8fr_0.8fr]">
+        {/* Filters: search + location (department filter removed) */}
+        <div className="mt-10 grid gap-3 md:grid-cols-[2fr_1fr]">
           <label className="relative block">
             <span className="sr-only">Search by job title or keywords</span>
             <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5b6460]" />
@@ -225,15 +235,7 @@ export function JobBoard({
             value={location}
             onChange={setLocation}
             allLabel="All locations"
-            options={locations}
-          />
-          <FilterSelect
-            label="Filter by department"
-            icon={Briefcase}
-            value={department}
-            onChange={setDepartment}
-            allLabel="All departments"
-            options={departments}
+            options={LOCATION_OPTIONS}
           />
         </div>
 
@@ -272,7 +274,7 @@ export function JobBoard({
                         </span>
                         <span className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#e4eee6] px-2.5 py-1.5 text-[11px] font-bold text-[#0f4a2c]">
                           <MapPin className="h-3 w-3" aria-hidden />{" "}
-                          {job.location}
+                          {splitLocations(job.location).join(" / ")}
                         </span>
                       </span>
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#e8f0e9] text-[#12392a]">
