@@ -287,14 +287,7 @@ export default function AdminContactSubmissionsPage() {
             <div className="space-y-4 text-sm">
               <div className="rounded-lg bg-gray-50 px-4 py-3">
                 <p className="font-semibold text-gray-900">{viewing.name}</p>
-                <a
-                  href={`mailto:${viewing.email}?subject=${encodeURIComponent(
-                    `Re: ${viewing.subject}`,
-                  )}`}
-                  className="text-[#0b6b3a] hover:underline"
-                >
-                  {viewing.email}
-                </a>
+                <p className="text-[#0b6b3a]">{viewing.email}</p>
                 <p className="mt-1 text-xs text-gray-500">
                   {new Date(viewing.created_at).toLocaleString()}
                 </p>
@@ -304,14 +297,24 @@ export default function AdminContactSubmissionsPage() {
                 {viewing.message}
               </p>
 
-              <div className="flex justify-end">
+              <div className="flex flex-wrap justify-end gap-2">
                 <a
                   href={`mailto:${viewing.email}?subject=${encodeURIComponent(
                     `Re: ${viewing.subject}`,
                   )}`}
+                  className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50"
+                >
+                  <Mail className="h-3.5 w-3.5" /> Default mail app
+                </a>
+                <a
+                  href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+                    viewing.email,
+                  )}&su=${encodeURIComponent(`Re: ${viewing.subject}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 rounded-lg bg-[#0b6b3a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#095a30]"
                 >
-                  <Mail className="h-3.5 w-3.5" /> Reply by email
+                  <Mail className="h-3.5 w-3.5" /> Reply in Gmail
                 </a>
               </div>
             </div>
