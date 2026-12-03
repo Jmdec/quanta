@@ -13,7 +13,7 @@ const cards = [
     text: "Discover tissues, personal care, and hygiene essentials made for everyday Filipino households.",
     cta: "Browse Consumer Products",
     href: "/brands#brands",
-    image: "/images/solutions-home.jpg",
+    image: "/FOR-YOUR-HOME.png",
     alt: "Quanta consumer products: bathroom tissue, facial tissue, wipes and personal care",
   },
   {
@@ -22,7 +22,7 @@ const cards = [
     text: "Explore institutional hygiene solutions and supply options for offices, hotels, restaurants, and more.",
     cta: "Explore Business Solutions",
     href: "/brands#institutional",
-    image: "/images/solutions-business.jpg",
+    image: "/FOR-YOUR-BUSINESS.png",
     alt: "Quanta ECO institutional tissue, soap and dispensers on wooden stands",
   },
 ];

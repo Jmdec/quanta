@@ -91,29 +91,17 @@ export function BrandsMarquee({ categories }: BrandsMarqueeProps) {
           whileInView={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, ease: "easeOut" }}
           viewport={{ once: true, amount: 0.3 }}
-          className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between"
         >
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-[#00a651]">
-              Our Brands
-            </p>
-            <h2 className="mt-4 text-4xl font-bold tracking-[-0.04em] text-[#1f2623] md:text-5xl">
-              Brands we&rsquo;ve grown.
-            </h2>
-          </div>
-
-          <div className="max-w-md md:pb-1">
-            <p className="text-sm leading-[1.9] text-[#5b6460]">
-              A growing family of consumer and institutional brands—each created
-              for different routines, preferences, and spaces.
-            </p>
-            <Link
-              href="/brands"
-              className="mt-4 inline-block text-sm font-bold text-[#00a651] transition-opacity hover:opacity-80"
-            >
-              Explore All Our Brands →
-            </Link>
-          </div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-[#00a651]">
+            Our Brands
+          </p>
+          <h2 className="mt-4 text-4xl font-bold tracking-[-0.04em] text-[#1f2623] md:text-5xl">
+            Brands we&rsquo;ve grown.
+          </h2>
+          <p className="mt-4 max-w-md text-sm leading-[1.9] text-[#5b6460]">
+            A growing family of consumer and institutional brands—each created
+            for different routines, preferences, and spaces.
+          </p>
         </motion.div>
 
         {/* ── Logo marquee, faded at both edges ── */}
@@ -143,7 +131,7 @@ export function BrandsMarquee({ categories }: BrandsMarqueeProps) {
             href="/brands"
             className="inline-flex items-center gap-1.5 self-start rounded-full bg-[#0b5a32] px-6 py-3 text-xs font-bold text-white transition-colors hover:bg-[#094a29] sm:self-auto"
           >
-            Explore all {brands.length} brands
+            Explore Our Brands
             <ArrowUpRight className="h-3.5 w-3.5" />
           </Link>
         </div>
