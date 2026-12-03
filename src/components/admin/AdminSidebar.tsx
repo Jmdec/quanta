@@ -61,11 +61,11 @@ const navItems = [
     href: "/admin/brand",
     icon: Package,
   },
-  {
-    label: "Institutional-products",
-    href: "/admin/institutional-products",
-    icon: Package,
-  },
+  // {
+  //   label: "Institutional-products",
+  //   href: "/admin/institutional-products",
+  //   icon: Package,
+  // },
 
   {
     label: "Our Customers",
