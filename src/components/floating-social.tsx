@@ -76,12 +76,12 @@ const socials = [
     label: "TikTok",
     className: "bg-black hover:bg-neutral-800",
   },
-  {
-    icon: TwitterMark,
-    href: "https://twitter.com/quantapaper",
-    label: "Twitter",
-    className: "bg-black hover:bg-neutral-800",
-  },
+  // {
+  //   icon: TwitterMark,
+  //   href: "https://twitter.com/quantapaper",
+  //   label: "Twitter",
+  //   className: "bg-black hover:bg-neutral-800",
+  // },
   {
     icon: Mail,
     href: "mailto:wecare@quantapaper.com",
