@@ -272,28 +272,48 @@ export default function AdminContactSubmissionsPage() {
         </div>
       </div>
 
+      {/* Message viewer: forced light theme so text is always readable */}
       <Dialog
         open={Boolean(viewing)}
         onOpenChange={(open) => !open && setViewing(null)}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg border-gray-200 bg-white text-gray-900 sm:max-w-lg [&>button]:text-gray-500 [&>button]:hover:text-gray-900">
           <DialogHeader>
-            <DialogTitle>{viewing?.subject}</DialogTitle>
+            <DialogTitle className="pr-6 text-lg font-semibold text-gray-900">
+              {viewing?.subject}
+            </DialogTitle>
           </DialogHeader>
           {viewing && (
-            <div className="space-y-3 text-sm">
-              <p className="text-gray-500">
-                <span className="font-medium text-gray-900">
-                  {viewing.name}
-                </span>{" "}
-                &lt;{viewing.email}&gt;
-              </p>
-              <p className="text-xs text-gray-400">
-                {new Date(viewing.created_at).toLocaleString()}
-              </p>
-              <p className="whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50 p-4 text-gray-700">
+            <div className="space-y-4 text-sm">
+              <div className="rounded-lg bg-gray-50 px-4 py-3">
+                <p className="font-semibold text-gray-900">{viewing.name}</p>
+                <a
+                  href={`mailto:${viewing.email}?subject=${encodeURIComponent(
+                    `Re: ${viewing.subject}`,
+                  )}`}
+                  className="text-[#0b6b3a] hover:underline"
+                >
+                  {viewing.email}
+                </a>
+                <p className="mt-1 text-xs text-gray-500">
+                  {new Date(viewing.created_at).toLocaleString()}
+                </p>
+              </div>
+
+              <p className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap rounded-lg border border-gray-200 bg-white p-4 leading-relaxed text-gray-800">
                 {viewing.message}
               </p>
+
+              <div className="flex justify-end">
+                <a
+                  href={`mailto:${viewing.email}?subject=${encodeURIComponent(
+                    `Re: ${viewing.subject}`,
+                  )}`}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#0b6b3a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#095a30]"
+                >
+                  <Mail className="h-3.5 w-3.5" /> Reply by email
+                </a>
+              </div>
             </div>
           )}
         </DialogContent>

@@ -2,16 +2,15 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 
-// Laravel route: POST /api/v1/inquiries
+// Laravel route: POST /api/v1/contact-submissions
 // Base URL comes from NEXT_PUBLIC_API_URL (same variable used by the rest of the site).
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
 
-const CONTACT_ENDPOINT = `${API_URL}/api/v1/inquiries`;
+const CONTACT_ENDPOINT = `${API_URL}/api/v1/contact-submissions`;
 
 const CONTACT_TIMEOUT_MS = 20_000;
 
-// Must match the topics in App\Models\Inquiry::TOPICS (Laravel validates them
-// and decides which team mailbox receives the inquiry).
+// Shown in the dropdown and saved as the submission's "subject".
 const TOPICS = [
   "General inquiry",
   "Product or customer support",
@@ -45,13 +44,25 @@ export function ContactForm() {
     const form = e.currentTarget;
     const fd = new FormData(form);
 
+    const topic = String(fd.get("topic") ?? TOPICS[0]);
+    const company = String(fd.get("company") ?? "").trim();
+    const phone = String(fd.get("phone") ?? "").trim();
+    const body = String(fd.get("message") ?? "").trim();
+
+    // contact_submissions has no company/phone columns, so they go at the top
+    // of the message where the admin can still read them.
+    const details = [
+      company && `Company: ${company}`,
+      phone && `Phone: ${phone}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
     const payload = {
-      topic: String(fd.get("topic") ?? TOPICS[0]),
       name: String(fd.get("name") ?? "").trim(),
-      company: String(fd.get("company") ?? "").trim(),
       email: String(fd.get("email") ?? "").trim(),
-      phone: String(fd.get("phone") ?? "").trim(),
-      message: String(fd.get("message") ?? "").trim(),
+      subject: topic,
+      message: details ? `${details}\n\n${body}` : body,
     };
 
     setStatus("sending");
