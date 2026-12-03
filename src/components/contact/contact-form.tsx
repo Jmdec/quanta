@@ -4,8 +4,7 @@ import { useState, type FormEvent } from "react";
 
 // Laravel route: POST /api/inquiries. If Next.js and Laravel are on different
 // domains, set NEXT_PUBLIC_CONTACT_ENDPOINT=https://your-api.com/api/inquiries
-const CONTACT_ENDPOINT =
-  process.env.NEXT_PUBLIC_CONTACT_ENDPOINT ?? "/api/inquiries";
+const CONTACT_ENDPOINT = process.env.NEXT_PUBLIC_API_URL ?? "/api/inquiries";
 const CONTACT_TIMEOUT_MS = 120_000;
 
 // Must match the topics in App\Models\Inquiry::TOPICS (Laravel validates them
