@@ -29,7 +29,11 @@ function BrandLogo({
   const src = getRemoteImageUrl(image);
 
   if (!src || failed) {
-    return <span className="text-2xl font-bold text-[#0f4a2c]">{name}</span>;
+    return (
+      <span className="text-center text-3xl font-bold text-[#0f4a2c]">
+        {name}
+      </span>
+    );
   }
 
   return (
@@ -37,12 +41,16 @@ function BrandLogo({
     <img
       src={src}
       alt={hidden ? "" : name}
-      className="h-full w-auto max-w-[200px] object-contain"
+      className="max-h-[96px] w-auto max-w-full object-contain"
       draggable={false}
       onError={() => setFailed(true)}
     />
   );
 }
+
+// A half of the track should always be wider than the visible area,
+// so with only a few brands we repeat them until there are enough slots.
+const MIN_SLOTS_PER_HALF = 6;
 
 export function BrandsMarquee({ categories }: BrandsMarqueeProps) {
   // One flat list of every brand across all categories
@@ -51,19 +59,22 @@ export function BrandsMarquee({ categories }: BrandsMarqueeProps) {
 
   const categoryLine = categories.map((c) => c.label).join(" · ");
 
+  const repeat = Math.ceil(MIN_SLOTS_PER_HALF / brands.length);
+  const items = Array.from({ length: repeat }).flatMap(() => brands);
+
   // One "half" of the track. It's rendered twice so the loop is seamless.
   const logos = (hidden = false) => (
     <div
-      className="flex shrink-0 items-center gap-16 pr-16"
+      className="flex shrink-0 items-center"
       aria-hidden={hidden || undefined}
     >
-      {brands.map((brand) => (
+      {items.map((brand, i) => (
         <Link
-          key={brand.slug}
+          key={`${brand.slug}-${i}`}
           href={`/brands/${brand.slug}`}
           tabIndex={hidden ? -1 : undefined}
           aria-label={brand.name}
-          className="flex h-[88px] shrink-0 items-center justify-center transition-transform duration-200 hover:scale-105"
+          className="flex h-[128px] w-[var(--slot)] shrink-0 items-center justify-center px-6 transition-transform duration-200 hover:scale-105"
         >
           <BrandLogo image={brand.image} name={brand.name} hidden={hidden} />
         </Link>
@@ -73,12 +84,17 @@ export function BrandsMarquee({ categories }: BrandsMarqueeProps) {
 
   return (
     <section className="bg-[#f7f6f2] px-6 py-20 md:py-24">
-      {/* keyframes for the loop */}
+      {/* keyframes for the loop + how many brands are visible at once */}
       <style>{`
         @keyframes quanta-brands-marquee {
           from { transform: translateX(0); }
           to   { transform: translateX(-50%); }
         }
+        /* slot = container width (max 72rem, minus section padding) / visible brands */
+        .quanta-brands-track { --slot: calc(min(100vw - 3rem, 72rem) / 2); }
+        @media (min-width: 640px)  { .quanta-brands-track { --slot: calc(min(100vw - 3rem, 72rem) / 3); } }
+        @media (min-width: 768px)  { .quanta-brands-track { --slot: calc(min(100vw - 3rem, 72rem) / 4); } }
+        @media (min-width: 1024px) { .quanta-brands-track { --slot: calc(min(100vw - 3rem, 72rem) / 5); } }
         @media (prefers-reduced-motion: reduce) {
           .quanta-brands-track { animation: none !important; }
         }
@@ -98,10 +114,22 @@ export function BrandsMarquee({ categories }: BrandsMarqueeProps) {
           <h2 className="mt-4 text-4xl font-bold tracking-[-0.04em] text-[#1f2623] md:text-5xl">
             Brands we&rsquo;ve grown.
           </h2>
-          <p className="mt-4 max-w-md text-sm leading-[1.9] text-[#5b6460]">
-            A growing family of consumer and institutional brands—each created
-            for different routines, preferences, and spaces.
-          </p>
+
+          {/* Description + CTA on the same row */}
+          <div className="mt-4 flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+            <p className="max-w-md text-sm leading-[1.9] text-[#5b6460]">
+              A growing family of consumer and institutional brands—each created
+              for different routines, preferences, and spaces.
+            </p>
+
+            <Link
+              href="/brands"
+              className="inline-flex items-center gap-1.5 self-start rounded-full bg-[#0b5a32] px-6 py-3 text-xs font-bold text-white transition-colors hover:bg-[#094a29] md:self-auto"
+            >
+              Explore Our Brands
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </motion.div>
 
         {/* ── Logo marquee, faded at both edges ── */}
@@ -110,12 +138,12 @@ export function BrandsMarquee({ categories }: BrandsMarqueeProps) {
           whileInView={{ opacity: 1 }}
           transition={{ duration: 0.8 }}
           viewport={{ once: true, amount: 0.2 }}
-          className="mt-10 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
+          className="mt-10 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]"
         >
           <div
             className="quanta-brands-track flex w-max"
             style={{
-              animation: `quanta-brands-marquee ${brands.length * 4}s linear infinite`,
+              animation: `quanta-brands-marquee ${items.length * 3}s linear infinite`,
             }}
           >
             {logos()}
@@ -123,18 +151,8 @@ export function BrandsMarquee({ categories }: BrandsMarqueeProps) {
           </div>
         </motion.div>
 
-        {/* ── Footer row ── */}
-        <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs text-[#5b6460]">{categoryLine}</p>
-
-          <Link
-            href="/brands"
-            className="inline-flex items-center gap-1.5 self-start rounded-full bg-[#0b5a32] px-6 py-3 text-xs font-bold text-white transition-colors hover:bg-[#094a29] sm:self-auto"
-          >
-            Explore Our Brands
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
+        {/* ── Category line ── */}
+        <p className="mt-6 text-xs text-[#5b6460]">{categoryLine}</p>
       </div>
     </section>
   );
