@@ -35,19 +35,6 @@ export function ContactHero() {
         transition={{ duration: 0.7, ease: "easeOut" }}
         className="relative mx-auto max-w-3xl px-6 pb-20 pt-[calc(var(--navbar-height,90px)+3rem)] text-center md:pb-28 md:pt-[calc(var(--navbar-height,90px)+4.5rem)]"
       >
-        <nav
-          aria-label="Breadcrumb"
-          className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-[11px] font-medium text-white/90 ring-1 ring-white/15"
-        >
-          <Link href="/" className="hover:underline">
-            Home
-          </Link>
-          <span aria-hidden className="text-white/50">
-            /
-          </span>
-          <span aria-current="page">Contact</span>
-        </nav>
-
         <p className="mt-8 text-[11px] font-bold uppercase tracking-[0.25em] text-white/80">
           Let&rsquo;s connect
         </p>
