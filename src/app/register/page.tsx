@@ -12,8 +12,6 @@ export const metadata: Metadata = {
 // Server component: same split as the login page — interactivity and
 // motion live in small "use client" children, the page itself doesn't.
 export default function RegisterPage() {
-
-  
   return (
     <section className="relative isolate flex min-h-[100vh] w-full items-center overflow-hidden bg-[#a7e667]">
       <Image
@@ -43,8 +41,7 @@ export default function RegisterPage() {
 
           <FadeIn delay={0.2}>
             <p className="mt-6 max-w-md text-base leading-relaxed text-cream/80 sm:text-lg">
-              Create an account to place orders, save your favorites, and
-              track deliveries from Quanta.
+              Create your Quanta Paper account and stay connected with us.
             </p>
           </FadeIn>
         </div>

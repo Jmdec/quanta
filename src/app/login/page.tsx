@@ -37,14 +37,14 @@ export default function LoginPage() {
 
           <FadeIn delay={0.1}>
             <h1 className="mt-6 font-serif text-4xl leading-[1.1] text-cream sm:text-5xl">
-              Welcome back to the mill.
+              Welcome back to Quanta.
             </h1>
           </FadeIn>
 
           <FadeIn delay={0.2}>
             <p className="mt-6 max-w-md text-base leading-relaxed text-cream/80 sm:text-lg">
-              Sign in to manage your orders, track deliveries, and keep up with
-              what&apos;s growing at Quanta.
+              Sign in to your Quanta Paper account to continue. Caring for
+              people and the planet for over two decades.
             </p>
           </FadeIn>
         </div>
