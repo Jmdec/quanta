@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import Image from "next/image";
 import { X, Send, HeadphonesIcon, Clock, MessageSquare } from "lucide-react";
 import { ChatPayload } from "@/types/live-chat";
 
@@ -20,13 +21,52 @@ const LIVE_CHIP = "💬 Talk to a person";
 const BOT_CHIP = "🤖 Back to assistant";
 const POLL_MS = 3000;
 const TOKEN_KEY = "quanta_live_chat_token";
+const TEASER_KEY = "quanta_teaser_dismissed";
 const OFFLINE_REPLY =
   "⚠️ Sorry, I can't reach our server right now. Please try again in a moment or email **wecare@quantapaper.com**.";
+
+// Custom chat icon. Put your image in /public (square PNG/WEBP/SVG, at least
+// 256×256). If the file is missing, the default icons are shown instead.
+const CHAT_ICON_SRC = "/chatbot-icon.png";
 
 const withBack = (s: string[]) =>
   s.includes(BACK_CHIP) ? s : [...s, BACK_CHIP];
 const withLive = (s: string[]) =>
   s.includes(LIVE_CHIP) ? s : [...s, LIVE_CHIP];
+
+/** Greeting based on the visitor's own local time. */
+function getGreeting() {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+/** Types `text` out one character at a time while `active` is true. */
+function useTypewriter(text: string, active: boolean, speed = 45) {
+  const [out, setOut] = useState("");
+
+  useEffect(() => {
+    if (!active || !text) {
+      setOut("");
+      return;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setOut(text);
+      return;
+    }
+    let i = 0;
+    setOut("");
+    const t = setInterval(() => {
+      i++;
+      setOut(text.slice(0, i));
+      if (i >= text.length) clearInterval(t);
+    }, speed);
+    return () => clearInterval(t);
+  }, [text, active, speed]);
+
+  return out;
+}
 
 async function fetchWelcome(): Promise<BotReply> {
   const res = await fetch("/api/chatbot/welcome", { cache: "no-store" });
@@ -55,6 +95,36 @@ async function postJson(url: string, body: unknown) {
   const json = await res.json();
   if (!res.ok || !json.success) throw new Error(json.message || "Failed");
   return json.data;
+}
+
+/**
+ * The custom chat icon, with a fallback icon if the image fails to load.
+ * `size` is in pixels.
+ */
+function ChatIcon({
+  size,
+  fallback,
+  className = "",
+}: {
+  size: number;
+  fallback: React.ReactNode;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) return <>{fallback}</>;
+
+  return (
+    <Image
+      src={CHAT_ICON_SRC}
+      alt=""
+      width={size}
+      height={size}
+      onError={() => setFailed(true)}
+      className={`rounded-full object-cover ${className}`}
+      style={{ width: size, height: size }}
+    />
+  );
 }
 
 /** Renders **bold** and [label](url) markdown inline. */
@@ -107,6 +177,10 @@ export function Chatbot() {
   const [pendingName, setPendingName] = useState("");
   const [agentJoined, setAgentJoined] = useState(false);
 
+  // Typewriter greeting teaser (shown next to the icon while chat is closed)
+  const [greeting, setGreeting] = useState("");
+  const [showTeaser, setShowTeaser] = useState(false);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const idRef = useRef(0);
   const welcomeRequested = useRef(false);
@@ -116,6 +190,8 @@ export function Chatbot() {
 
   const nextId = (prefix: string) => `${prefix}-${++idRef.current}`;
 
+  const typedGreeting = useTypewriter(greeting, showTeaser && !isOpen);
+
   useEffect(() => {
     isOpenRef.current = isOpen;
     if (isOpen) setUnreadCount(0);
@@ -124,6 +200,31 @@ export function Chatbot() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
+
+  // Teaser: computed on the client only (avoids hydration mismatch).
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(TEASER_KEY)) return;
+    } catch {
+      /* storage blocked, just show it */
+    }
+    setGreeting(`${getGreeting()}! 👋 How can we help you?`);
+    const t = setTimeout(() => setShowTeaser(true), 1500);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) setShowTeaser(false);
+  }, [isOpen]);
+
+  function dismissTeaser() {
+    setShowTeaser(false);
+    try {
+      sessionStorage.setItem(TEASER_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+  }
 
   function addMsg(text: string, sender: SenderType, suggestions?: string[]) {
     setMessages((prev) => [
@@ -339,27 +440,35 @@ export function Chatbot() {
           {/* Header */}
           <div className="bg-gradient-to-r from-green-700 to-green-600 px-5 py-4 flex items-center justify-between flex-shrink-0">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-white/15 rounded-full flex items-center justify-center flex-shrink-0 ring-1 ring-white/20">
-                <HeadphonesIcon className="w-5 h-5 text-white" />
+              <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center flex-shrink-0 ring-2 ring-white/30 overflow-hidden">
+                <ChatIcon
+                  size={40}
+                  fallback={
+                    <span className="w-10 h-10 bg-white/15 rounded-full flex items-center justify-center">
+                      <HeadphonesIcon className="w-5 h-5 text-green-700" />
+                    </span>
+                  }
+                />
               </div>
               <div>
                 <p className="text-white font-semibold text-sm leading-tight tracking-tight">
                   Quanta Paper Corporation
                 </p>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <div
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      isLive && !agentJoined ? "bg-amber-300" : "bg-lime-300"
-                    }`}
-                  />
-                  <p className="text-green-50/90 text-xs">
-                    {isLive
-                      ? agentJoined
+                {/* status line only shows during a live chat */}
+                {isLive && (
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <div
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        agentJoined ? "bg-lime-300" : "bg-amber-300"
+                      }`}
+                    />
+                    <p className="text-green-50/90 text-xs">
+                      {agentJoined
                         ? "Live chat with our team"
-                        : "Waiting for a team member"
-                      : "AI Assistant"}
-                  </p>
-                </div>
+                        : "Waiting for a team member"}
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
             <button
@@ -477,16 +586,72 @@ export function Chatbot() {
         </div>
       )}
 
+      {/* Typewriter greeting teaser (sits to the left of the icon) */}
+      {!isOpen && showTeaser && (
+        <div
+          className="absolute bottom-7 right-[3.75rem] w-[216px]"
+          style={{ animation: "chatFadeUp 0.25s ease" }}
+        >
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setIsOpen(true)}
+            onKeyDown={(e) => e.key === "Enter" && setIsOpen(true)}
+            className="group relative cursor-pointer bg-white border border-green-200 shadow-lg shadow-black/10 rounded-2xl px-4 py-3 text-[13px] leading-snug text-neutral-800"
+          >
+            {/* invisible full text reserves the bubble size so it doesn't jump while typing */}
+            <div className="grid">
+              <span className="invisible col-start-1 row-start-1" aria-hidden>
+                {greeting}
+              </span>
+              <span className="col-start-1 row-start-1" aria-live="polite">
+                {typedGreeting}
+                <span className="animate-pulse text-green-600">|</span>
+              </span>
+            </div>
+
+            {/* tail pointing at the icon */}
+            <span
+              aria-hidden
+              className="absolute top-1/2 -right-[5px] -translate-y-1/2 w-2.5 h-2.5 rotate-45 bg-white border-r border-t border-green-200"
+            />
+
+            {/* dismiss button on the corner */}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                dismissTeaser();
+              }}
+              aria-label="Dismiss"
+              className="absolute -top-2 -left-2 w-5 h-5 flex items-center justify-center rounded-full bg-white border border-neutral-200 shadow text-neutral-400 hover:text-neutral-700"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* FAB */}
       <button
         onClick={() => setIsOpen((o) => !o)}
         aria-label={isOpen ? "Close chat" : "Open chat"}
-        className="relative w-14 h-14 rounded-full bg-gradient-to-br -top-1 -right-4 from-green-700 to-green-500 text-white shadow-xl shadow-green-900/25 hover:shadow-green-700/35 hover:scale-105 transition-all duration-300 flex items-center justify-center border border-green-400/30"
+        className={`relative -top-1 -right-4 w-14 h-14 rounded-full shadow-xl shadow-green-900/25 hover:shadow-green-700/35 hover:scale-105 transition-all duration-300 flex items-center justify-center ${
+          isOpen
+            ? "bg-gradient-to-br from-green-700 to-green-500 text-white border border-green-400/30"
+            : "bg-white ring-2 ring-green-600"
+        }`}
       >
         {isOpen ? (
           <X className="w-6 h-6" />
         ) : (
-          <MessageSquare className="w-6 h-6" />
+          <ChatIcon
+            size={56}
+            fallback={
+              <span className="w-14 h-14 rounded-full bg-gradient-to-br from-green-700 to-green-500 text-white flex items-center justify-center">
+                <MessageSquare className="w-6 h-6" />
+              </span>
+            }
+          />
         )}
         {!isOpen && unreadCount > 0 && (
           <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-white text-[10px] font-bold flex items-center justify-center border-2 border-white">
