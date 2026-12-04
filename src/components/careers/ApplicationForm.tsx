@@ -4,12 +4,12 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Upload } from "lucide-react";
 import type { Job } from "@/lib/jobs-data";
 
-// Where the form posts (multipart/form-data). Point this at your Laravel route,
-// or implement /api/careers/apply in Next. Fields sent: first_name, last_name,
-// middle_name, phone, email, position, location, job_slug, portfolio,
-// introduction, cv.
-const APPLY_ENDPOINT =
-  process.env.NEXT_PUBLIC_APPLY_ENDPOINT ?? "/api/careers/apply";
+// Where the form posts (multipart/form-data). NEXT_PUBLIC_API_URL is only the
+// base URL of the Laravel app (e.g. http://localhost:8000); the route path is
+// appended here. Fields sent: first_name, last_name, middle_name, phone, email,
+// position, location, job_slug, portfolio, introduction, cv.
+const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
+const APPLY_ENDPOINT = `${API_URL}/api/careers/apply`;
 
 const MAX_CV_BYTES = 16 * 1024 * 1024;
 const APPLY_TIMEOUT_MS = 120_000;
@@ -129,6 +129,9 @@ export function ApplicationForm({
       const res = await fetch(APPLY_ENDPOINT, {
         method: "POST",
         body: fd,
+        // Makes Laravel return JSON (422 + errors) instead of a redirect.
+        // Don't set Content-Type: the browser adds the multipart boundary.
+        headers: { Accept: "application/json" },
         signal: controller.signal,
       });
       if (!res.ok) {
