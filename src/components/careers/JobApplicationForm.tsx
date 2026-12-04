@@ -4,8 +4,10 @@ import { useId, useState, type FormEvent } from "react";
 import { UploadCloud } from "lucide-react";
 import type { Job } from "@/lib/jobs-data";
 
-const APPLY_ENDPOINT =
-  process.env.NEXT_PUBLIC_APPLY_ENDPOINT ?? "/api/careers/apply";
+// NEXT_PUBLIC_API_URL is only the base URL of the Laravel app
+// (e.g. http://localhost:8000); the route path is appended here.
+const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
+const APPLY_ENDPOINT = `${API_URL}/api/careers/apply`;
 const MAX_CV_BYTES = 16 * 1024 * 1024;
 const APPLY_TIMEOUT_MS = 120_000;
 const ALLOWED_EXT = [".odf", ".pdf", ".doc", ".docx"];
@@ -78,6 +80,9 @@ export function JobApplicationForm({
       const response = await fetch(APPLY_ENDPOINT, {
         method: "POST",
         body: formData,
+        // Makes Laravel return JSON (422 + errors) instead of a redirect.
+        // Don't set Content-Type: the browser adds the multipart boundary.
+        headers: { Accept: "application/json" },
         signal: controller.signal,
       });
       const data: ApplyResponse | null = await response
