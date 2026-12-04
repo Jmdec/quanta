@@ -23,8 +23,7 @@ const POLL_MS = 3000;
 const TOKEN_KEY = "quanta_live_chat_token";
 const TEASER_KEY = "quanta_teaser_dismissed";
 const OFFLINE_REPLY =
-  "⚠️ Sorry, I can't reach our server right now. Please try again in a moment or email **wecare@quantapaper.com**.";
-
+  "⚠️ Sorry, I couldn't process that right now. Please try again in a moment or email us at wecare@quantapaper.com.";
 // Custom chat icon. Put your image in /public (square PNG/WEBP/SVG, at least
 // 256×256). If the file is missing, the default icons are shown instead.
 const CHAT_ICON_SRC = "/chatbot-icon.png";
