@@ -27,14 +27,23 @@ export function SignupForm() {
     event.preventDefault();
     setError(null);
 
-    if (!email.trim()) {
-      setError("is required.");
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError("Enter a valid email address.");
+    if (!fullName.trim()) {
+      setError("Full name is required.");
+      return;
     }
 
-    if (password !== confirmPassword) {
-      setError("Those passwords don't match.");
+    if (!email.trim()) {
+      setError("Email is required.");
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError("Enter a valid email address.");
+      return;
+    }
+
+    if (!/^09\d{9}$/.test(phone)) {
+      setError("Enter a valid phone number (11 digits, starting with 09).");
       return;
     }
 
@@ -43,8 +52,8 @@ export function SignupForm() {
       return;
     }
 
-    if (!/^09\d{9}$/.test(phone)) {
-      setError("Enter a valid phone number (11 digits, starting with 09).");
+    if (password !== confirmPassword) {
+      setError("Those passwords don't match.");
       return;
     }
 
@@ -59,8 +68,8 @@ export function SignupForm() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          fullName: fullName,
-          email,
+          fullName: fullName.trim(),
+          email: email.trim(),
           phone,
           password,
           password_confirmation: confirmPassword,
@@ -150,6 +159,7 @@ export function SignupForm() {
             maxLength={11}
             pattern="09[0-9]{9}"
             value={phone}
+            // Digits only — letters and symbols are stripped as you type or paste.
             onChange={(e) =>
               setPhone(e.target.value.replace(/\D/g, "").slice(0, 11))
             }

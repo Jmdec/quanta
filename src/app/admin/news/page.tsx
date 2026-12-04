@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Info, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import Image from "next/image";
 import { DataTable, Column } from "@/components/admin/data-table";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
@@ -15,6 +15,14 @@ import { getImageUrl } from "@/lib/image-url";
 import type { ApiListResponse, ApiNews } from "@/types/news";
 
 const PAGE_SIZE = 10;
+
+// Max size per uploaded image (cover and gallery photos).
+const MAX_UPLOAD_MB = 4;
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+
+function formatMB(bytes: number) {
+  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+}
 
 export default function AdminNewsPage() {
   const [articles, setArticles] = useState<ApiNews[]>([]);
@@ -92,6 +100,21 @@ export default function AdminNewsPage() {
   }, [articles, category, search]);
 
   async function handleSave(values: NewsFormValues) {
+    // Block files over the limit before uploading anything.
+    const tooBig = [
+      ...(values.cover ? [values.cover] : []),
+      ...values.files,
+    ].filter((f) => f.size > MAX_UPLOAD_BYTES);
+
+    if (tooBig.length > 0) {
+      toast.error(`Images must be less than ${MAX_UPLOAD_MB}MB`, {
+        description: tooBig
+          .map((f) => `${f.name} (${formatMB(f.size)})`)
+          .join(", "),
+      });
+      return;
+    }
+
     setIsSaving(true);
     try {
       const formData = new FormData();
@@ -110,6 +133,14 @@ export default function AdminNewsPage() {
 
       const url = editing ? `/api/admin/news/${editing.id}` : "/api/admin/news";
       const res = await fetch(url, { method: "POST", body: formData });
+
+      // A 413 from the server/proxy usually has no JSON body.
+      if (res.status === 413) {
+        throw new Error(
+          `Upload too large. Keep each image under ${MAX_UPLOAD_MB}MB.`,
+        );
+      }
+
       const json = await res.json();
       if (!res.ok || !json.success) {
         throw new Error(json.message || "Failed to save");
@@ -234,6 +265,15 @@ export default function AdminNewsPage() {
             <Plus className="h-4 w-4" />
             New Article
           </button>
+        </div>
+
+        {/* Upload size reminder */}
+        <div className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            Each image (cover and photos) must be less than {MAX_UPLOAD_MB}MB.
+            Compress large photos before uploading.
+          </p>
         </div>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">

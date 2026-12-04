@@ -70,7 +70,7 @@ function VerifyEmailContent() {
   return (
     <section className="relative isolate flex min-h-[100vh] w-full items-center justify-center overflow-hidden bg-[#a7e667] px-4 py-16">
       <Image
-        src="https://images.unsplash.com/photo-1441974231531-c6227db76b6e?q=80&w=2400&auto=format&fit=crop"
+        src="/icon.png"
         alt="Sunlight filtering through a green pine forest"
         fill
         priority
