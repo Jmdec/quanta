@@ -213,6 +213,7 @@ export function Chatbot() {
   const [pendingConcern, setPendingConcern] = useState("");
   const [agentJoined, setAgentJoined] = useState(false);
   const [agentTyping, setAgentTyping] = useState(false);
+  const [agentName, setAgentName] = useState<string | null>(null);
 
   // Business hours (Philippine time). Starts true so server and client match.
   const [open, setOpen] = useState(true);
@@ -312,7 +313,10 @@ export function Chatbot() {
         }
         welcomeRequested.current = true; // skip the bot welcome, we have history
         (json.data.messages as ChatPayload[]).forEach(showServerMessage);
-        if (json.data.agent_name) setAgentJoined(true);
+        if (json.data.agent_name) {
+          setAgentJoined(true);
+          setAgentName(json.data.agent_name);
+        }
         setLiveToken(token);
         setLiveStep("live");
       } catch {
@@ -341,7 +345,10 @@ export function Chatbot() {
         const json = await res.json();
         if (stop || !res.ok || !json.success) return;
         (json.data.messages as ChatPayload[]).forEach(showServerMessage);
-        if (json.data.agent_name) setAgentJoined(true);
+        if (json.data.agent_name) {
+          setAgentJoined(true);
+          setAgentName(json.data.agent_name);
+        }
         setAgentTyping(Boolean(json.data.agent_typing));
         if (json.data.status === "closed") endLive(false);
       } catch {
@@ -396,6 +403,7 @@ export function Chatbot() {
     setPendingName("");
     setPendingConcern("");
     setAgentJoined(false);
+    setAgentName(null);
     setAgentTyping(false);
     seenRef.current = new Set();
     waitNoticeRef.current = false;
@@ -419,6 +427,7 @@ export function Chatbot() {
     if (data.message_id) seenRef.current.add(data.message_id); // concern already shown locally
     waitNoticeRef.current = false;
     setAgentJoined(false);
+    setAgentName(null);
     setLiveToken(data.token);
     setLiveStep("live");
 
@@ -584,7 +593,9 @@ export function Chatbot() {
               </div>
               <div>
                 <p className="text-white font-semibold text-sm leading-tight tracking-tight">
-                  Quanta Paper Corporation
+                  {isLive && agentJoined && agentName
+                    ? agentName
+                    : "Quanta Paper Corporation"}
                 </p>
                 {/* status line only shows during a live chat */}
                 {isLive && (
@@ -600,7 +611,9 @@ export function Chatbot() {
                     />
                     <p className="text-green-50/90 text-xs">
                       {agentJoined
-                        ? "Live chat with our team"
+                        ? agentName
+                          ? "Quanta Paper · Live chat"
+                          : "Live chat with our team"
                         : open
                           ? "Waiting for a team member"
                           : "Offline · we'll reply in business hours"}
