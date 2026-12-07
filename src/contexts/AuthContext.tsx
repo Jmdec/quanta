@@ -1,3 +1,4 @@
+// File: contexts/AuthContext.tsx
 "use client";
 
 import {
@@ -12,13 +13,19 @@ import {
 /* ─────────────────────────────────────────────
    TYPES
 ───────────────────────────────────────────── */
+/** Legacy column on users.user_role. Staff access now comes from `roles`. */
 export type Role = "user" | "admin";
 
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  /** Legacy users.user_role ("user" | "admin"). Do not use it for admin access. */
   role: Role;
+  /** Spatie roles, e.g. ["agent"] or ["superadmin"]. Empty for customers. */
+  roles: string[];
+  /** Everything this user may open, e.g. ["dashboard.view", "news.view"]. */
+  permissions: string[];
 }
 
 interface LoginPayload {
@@ -36,7 +43,12 @@ interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
   isAuthenticated: boolean;
+  /** True for any staff account (has at least one Spatie role). */
+  isStaff: boolean;
+  /** Kept for existing code. Same as isStaff. */
   isAdmin: boolean;
+  /** True when the user holds the permission, e.g. can("news.delete"). */
+  can: (permission: string) => boolean;
   login: (payload: LoginPayload) => Promise<AuthUser>;
   register: (payload: RegisterPayload) => Promise<AuthUser>;
   logout: () => Promise<void>;
@@ -59,6 +71,8 @@ interface RawUser {
   email?: string;
   role?: string;
   user_role?: string;
+  roles?: string[];
+  permissions?: string[];
 }
 
 interface RawAuthResponse {
@@ -74,12 +88,12 @@ interface RawAuthResponse {
 /* ─────────────────────────────────────────────
    RESPONSE NORMALIZATION
    The Laravel backend nests the user under
-   `data.user` (not top-level `user`), and names
-   the role field `user_role` instead of `role`.
+   `data.user` (not top-level `user`), names the
+   legacy role field `user_role`, and now also
+   returns `roles` + `permissions` (RBAC).
    This is the single place that translates the
    raw backend shape into the AuthUser shape the
-   rest of the app expects, so every call site
-   stays consistent.
+   rest of the app expects.
 ───────────────────────────────────────────── */
 function extractUser(raw: RawAuthResponse): AuthUser | null {
   const rawUser = raw?.data?.user ?? raw?.user ?? raw?.data?.data?.user ?? null;
@@ -97,6 +111,8 @@ function extractUser(raw: RawAuthResponse): AuthUser | null {
     name: rawUser.name ?? rawUser.fullName ?? "",
     email: rawUser.email ?? "",
     role,
+    roles: Array.isArray(rawUser.roles) ? rawUser.roles : [],
+    permissions: Array.isArray(rawUser.permissions) ? rawUser.permissions : [],
   };
 }
 
@@ -120,6 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const res = await fetch("/api/auth/me", {
         method: "GET",
         credentials: "include",
+        cache: "no-store",
       });
       if (!res.ok) {
         setUser(null);
@@ -152,7 +169,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(err.message ?? "Invalid email or password");
     }
     const data = await res.json();
-    const nextUser = extractUser(data);
+    let nextUser = extractUser(data);
+
+    // Safety net: if the login response did not include roles/permissions
+    // (e.g. the proxy trims it), load them from /me so staff land correctly.
+    if (nextUser && nextUser.roles.length === 0) {
+      try {
+        const meRes = await fetch("/api/auth/me", {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (meRes.ok) {
+          nextUser = extractUser(await meRes.json()) ?? nextUser;
+        }
+      } catch {
+        /* keep the login response */
+      }
+    }
+
     setUser(nextUser);
     if (!nextUser) {
       throw new Error("Login succeeded but the user could not be loaded.");
@@ -190,11 +224,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  const can = useCallback(
+    (permission: string) => !!user && user.permissions.includes(permission),
+    [user],
+  );
+
+  const isStaff = !!user && user.roles.length > 0;
+
   const value: AuthContextType = {
     user,
     loading,
     isAuthenticated: !!user,
-    isAdmin: user?.role === "admin",
+    isStaff,
+    isAdmin: isStaff,
+    can,
     login,
     register,
     logout,

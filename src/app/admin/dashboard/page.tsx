@@ -1,3 +1,4 @@
+// File: app/admin/page.tsx   (your dashboard page)
 "use client";
 
 import { useEffect, useState } from "react";
@@ -9,9 +10,12 @@ import {
   Boxes,
   Briefcase,
   Building2,
+  CheckCircle2,
+  Clock,
   Loader2,
   Mail,
   MailWarning,
+  MessagesSquare,
   Tag,
   Users,
 } from "lucide-react";
@@ -30,6 +34,9 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 
+/* ─────────────────────────────────────────────
+   TYPES
+───────────────────────────────────────────── */
 interface CountWithDelta {
   total: number;
   last30d: number;
@@ -60,6 +67,29 @@ interface RecentSubmission {
   created_at: string;
 }
 
+interface ChatTrendPoint {
+  date: string;
+  chats: number;
+}
+
+interface RecentChat {
+  id: number;
+  customer_name: string;
+  status: "open" | "waiting" | "closed" | string;
+  last_message: string | null;
+  updated_at: string;
+}
+
+interface ChatStats {
+  open: number;
+  waiting: number;
+  resolvedToday: number;
+  last30d: number;
+  total: number;
+  trend: ChatTrendPoint[];
+  recent: RecentChat[];
+}
+
 interface BarDatum {
   name: string;
   total: number;
@@ -70,9 +100,12 @@ type Loadable<T> =
   | { status: "error"; message: string }
   | { status: "ready"; data: T };
 
+/* ─────────────────────────────────────────────
+   HELPERS
+───────────────────────────────────────────── */
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: "no-store" });
-  const json = await res.json();
+  const json = await res.json().catch(() => null);
   if (!res.ok || json?.success === false) {
     throw new Error(json?.message ?? `Request to ${url} failed`);
   }
@@ -95,6 +128,30 @@ function formatShortDate(dateStr: string) {
   });
 }
 
+function formatDateTime(value: string) {
+  return new Date(value).toLocaleString("en-PH", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+const CHAT_STATUS_STYLE: Record<string, string> = {
+  open: "bg-[#00683a]/10 text-forest-deep",
+  waiting: "bg-amber-100 text-amber-800",
+  closed: "bg-forest-deep/5 text-forest-deep/60",
+};
+
+const CHAT_STATUS_LABEL: Record<string, string> = {
+  open: "Open",
+  waiting: "Waiting",
+  closed: "Resolved",
+};
+
+/* ─────────────────────────────────────────────
+   SMALL COMPONENTS
+───────────────────────────────────────────── */
 function StatCard({
   label,
   value,
@@ -162,9 +219,57 @@ function StatCardSkeleton() {
   );
 }
 
+function Spinner() {
+  return (
+    <div className="flex h-full items-center justify-center">
+      <Loader2 className="h-5 w-5 animate-spin text-forest-deep/40" />
+    </div>
+  );
+}
+
+function ErrorBox({ message }: { message: string }) {
+  return (
+    <div className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+      <AlertCircle className="h-4 w-4 shrink-0" />
+      {message}
+    </div>
+  );
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return <h2 className="font-fraunces text-lg text-forest-deep">{children}</h2>;
+}
+
+/* ─────────────────────────────────────────────
+   PAGE
+   What each person sees depends on their
+   permissions, not on their role name:
+   - live-agent.view  -> chat section
+   - contact.view     -> inquiries cards, chart, recent list
+   - customers.view   -> customers card
+   - job-listing / group-companies / brand /
+     institutional-products .view -> their cards
+   Superadmin has every permission, so sees all.
+───────────────────────────────────────────── */
 export default function AdminDashboardPage() {
   const router = useRouter();
-  const { user, loading, isAuthenticated, isAdmin } = useAuth();
+  const { user, loading, isAuthenticated, isAdmin, can } = useAuth();
+
+  const showChat = can("live-agent.view");
+  const showContact = can("contact.view");
+  const showCustomers = can("customers.view");
+  const showJobs = can("job-listing.view");
+  const showGroups = can("group-companies.view");
+  const showBrands = can("brand.view");
+  const showProducts = can("institutional-products.view");
+
+  const needsStats =
+    showContact ||
+    showCustomers ||
+    showJobs ||
+    showGroups ||
+    showBrands ||
+    showProducts;
 
   const [stats, setStats] = useState<Loadable<DashboardStats>>({
     status: "loading",
@@ -175,6 +280,9 @@ export default function AdminDashboardPage() {
   const [recentActivity, setRecentActivity] = useState<
     Loadable<RecentSubmission[]>
   >({ status: "loading" });
+  const [chat, setChat] = useState<Loadable<ChatStats>>({
+    status: "loading",
+  });
 
   useEffect(() => {
     if (loading) return;
@@ -189,49 +297,42 @@ export default function AdminDashboardPage() {
 
     let cancelled = false;
 
-    (async () => {
-      const [statsResult, trendsResult, activityResult] =
-        await Promise.allSettled([
-          fetchJson<DashboardStats>("/api/admin/dashboard/stats"),
-          fetchJson<TrendPoint[]>("/api/admin/dashboard/trends?days=30"),
-          fetchJson<RecentSubmission[]>(
-            "/api/admin/dashboard/recent-activity?limit=8",
-          ),
-        ]);
+    function run<T>(url: string, set: (v: Loadable<T>) => void) {
+      fetchJson<T>(url)
+        .then((data) => {
+          if (!cancelled) set({ status: "ready", data });
+        })
+        .catch((e: unknown) => {
+          if (!cancelled)
+            set({
+              status: "error",
+              message: e instanceof Error ? e.message : "Failed to load",
+            });
+        });
+    }
 
-      if (cancelled) return;
-
-      setStats(
-        statsResult.status === "fulfilled"
-          ? { status: "ready", data: statsResult.value }
-          : {
-              status: "error",
-              message: statsResult.reason?.message ?? "Failed to load stats",
-            },
+    if (needsStats) run<DashboardStats>("/api/admin/dashboard/stats", setStats);
+    if (showContact) {
+      run<TrendPoint[]>("/api/admin/dashboard/trends?days=30", setTrends);
+      run<RecentSubmission[]>(
+        "/api/admin/dashboard/recent-activity?limit=8",
+        setRecentActivity,
       );
-      setTrends(
-        trendsResult.status === "fulfilled"
-          ? { status: "ready", data: trendsResult.value }
-          : {
-              status: "error",
-              message: trendsResult.reason?.message ?? "Failed to load trends",
-            },
-      );
-      setRecentActivity(
-        activityResult.status === "fulfilled"
-          ? { status: "ready", data: activityResult.value }
-          : {
-              status: "error",
-              message:
-                activityResult.reason?.message ?? "Failed to load activity",
-            },
-      );
-    })();
+    }
+    if (showChat) run<ChatStats>("/api/admin/dashboard/chat", setChat);
 
     return () => {
       cancelled = true;
     };
-  }, [loading, isAuthenticated, isAdmin, router]);
+  }, [
+    loading,
+    isAuthenticated,
+    isAdmin,
+    needsStats,
+    showContact,
+    showChat,
+    router,
+  ]);
 
   if (loading || !isAuthenticated || !isAdmin) {
     return (
@@ -241,23 +342,121 @@ export default function AdminDashboardPage() {
     );
   }
 
+  /* Cards that depend on /dashboard/stats, filtered by permission */
+  const statCards =
+    stats.status === "ready"
+      ? [
+          showContact && (
+            <StatCard
+              key="inquiries"
+              label="Contact inquiries (30d)"
+              value={stats.data.contactInquiries.last30d}
+              subLabel={`${stats.data.contactInquiries.total} total`}
+              deltaPercent={stats.data.contactInquiries.deltaPercent}
+              icon={Mail}
+              swatch="bg-sun"
+            />
+          ),
+          showContact && (
+            <StatCard
+              key="unread"
+              label="Unread inquiries"
+              value={stats.data.unreadContactSubmissions}
+              icon={MailWarning}
+              swatch="bg-red-500"
+            />
+          ),
+          showCustomers && (
+            <StatCard
+              key="customers"
+              label="Customers"
+              value={stats.data.customers.total}
+              subLabel={`+${stats.data.customers.last30d} in 30d`}
+              deltaPercent={stats.data.customers.deltaPercent}
+              icon={Users}
+              swatch="bg-[#00683a]"
+            />
+          ),
+          showProducts && (
+            <StatCard
+              key="products"
+              label="Institutional products"
+              value={stats.data.institutionalProducts.total}
+              subLabel={`${stats.data.institutionalProducts.active} active`}
+              deltaPercent={stats.data.institutionalProducts.deltaPercent}
+              icon={Boxes}
+              swatch="bg-[#C9A272]"
+            />
+          ),
+          showJobs && (
+            <StatCard
+              key="jobs"
+              label="Job listings"
+              value={stats.data.jobListings.total}
+              subLabel={`${stats.data.jobListings.active} active`}
+              icon={Briefcase}
+              swatch="bg-[#00683a]"
+            />
+          ),
+          showGroups && (
+            <StatCard
+              key="groups"
+              label="Group companies"
+              value={stats.data.groupCompanies.total}
+              icon={Building2}
+              swatch="bg-[#8B7355]"
+            />
+          ),
+          showBrands && (
+            <StatCard
+              key="brands"
+              label="Brands"
+              value={stats.data.brands.total}
+              icon={Tag}
+              swatch="bg-sun"
+            />
+          ),
+        ].filter(Boolean)
+      : [];
+
+  /* "Totals by entity" bar chart: only the entities this user may see */
   const barData: BarDatum[] =
     stats.status === "ready"
       ? [
-          { name: "Customers", total: stats.data.customers.total },
-          { name: "Products", total: stats.data.institutionalProducts.total },
-          { name: "Job listings", total: stats.data.jobListings.total },
-          { name: "Group cos.", total: stats.data.groupCompanies.total },
-          { name: "Brands", total: stats.data.brands.total },
-        ]
+          showCustomers && {
+            name: "Customers",
+            total: stats.data.customers.total,
+          },
+          showProducts && {
+            name: "Products",
+            total: stats.data.institutionalProducts.total,
+          },
+          showJobs && {
+            name: "Job listings",
+            total: stats.data.jobListings.total,
+          },
+          showGroups && {
+            name: "Group cos.",
+            total: stats.data.groupCompanies.total,
+          },
+          showBrands && { name: "Brands", total: stats.data.brands.total },
+        ].filter((x): x is BarDatum => Boolean(x))
       : [];
+
+  // A bar chart with one or two bars is just noise, so it needs 3+ entities.
+  const showBarChart =
+    needsStats && (stats.status !== "ready" || barData.length >= 3);
+  const showStatsRow = needsStats;
+  const nothingToShow = !showChat && !needsStats;
+
+  const eyebrow = showChat && !needsStats ? "Live chat overview" : "Dashboard";
 
   return (
     <div className="space-y-6 sm:space-y-8">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.15em] text-forest-deep/50">
-            Dashboard
+            {eyebrow}
           </p>
           <h1 className="font-fraunces text-2xl text-forest-deep sm:text-3xl">
             Welcome back, {user?.name?.split(" ")[0] ?? "there"}
@@ -265,220 +464,346 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {stats.status === "error" ? (
-        <div className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          {stats.message}
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          {stats.status === "loading" ? (
-            Array.from({ length: 4 }).map((_, i) => (
-              <StatCardSkeleton key={i} />
-            ))
+      {nothingToShow && (
+        <p className="rounded-2xl border border-forest-deep/10 bg-white/70 px-5 py-6 text-sm text-forest-deep/60">
+          Nothing to show here yet. Open one of your pages from the sidebar.
+        </p>
+      )}
+
+      {/* ───────── Live chat (agents + superadmin) ───────── */}
+      {showChat && (
+        <section className="space-y-4">
+          {needsStats && <SectionTitle>Live chat</SectionTitle>}
+
+          {chat.status === "error" ? (
+            <ErrorBox message={chat.message} />
           ) : (
-            <>
-              <StatCard
-                label="Contact inquiries (30d)"
-                value={stats.data.contactInquiries.last30d}
-                subLabel={`${stats.data.contactInquiries.total} total`}
-                deltaPercent={stats.data.contactInquiries.deltaPercent}
-                icon={Mail}
-                swatch="bg-sun"
-              />
-              <StatCard
-                label="Unread inquiries"
-                value={stats.data.unreadContactSubmissions}
-                icon={MailWarning}
-                swatch="bg-red-500"
-              />
-              <StatCard
-                label="Customers"
-                value={stats.data.customers.total}
-                subLabel={`+${stats.data.customers.last30d} in 30d`}
-                deltaPercent={stats.data.customers.deltaPercent}
-                icon={Users}
-                swatch="bg-[#00683a]"
-              />
-              <StatCard
-                label="Institutional products"
-                value={stats.data.institutionalProducts.total}
-                subLabel={`${stats.data.institutionalProducts.active} active`}
-                deltaPercent={stats.data.institutionalProducts.deltaPercent}
-                icon={Boxes}
-                swatch="bg-[#C9A272]"
-              />
-              <StatCard
-                label="Job listings"
-                value={stats.data.jobListings.total}
-                subLabel={`${stats.data.jobListings.active} active`}
-                icon={Briefcase}
-                swatch="bg-[#00683a]"
-              />
-              <StatCard
-                label="Group companies"
-                value={stats.data.groupCompanies.total}
-                icon={Building2}
-                swatch="bg-[#8B7355]"
-              />
-              <StatCard
-                label="Brands"
-                value={stats.data.brands.total}
-                icon={Tag}
-                swatch="bg-sun"
-              />
-            </>
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+              {chat.status === "loading" ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <StatCardSkeleton key={i} />
+                ))
+              ) : (
+                <>
+                  <StatCard
+                    label="Open chats"
+                    value={chat.data.open}
+                    icon={MessagesSquare}
+                    swatch="bg-[#00683a]"
+                  />
+                  <StatCard
+                    label="Waiting for an agent"
+                    value={chat.data.waiting}
+                    icon={Clock}
+                    swatch="bg-sun"
+                  />
+                  <StatCard
+                    label="Resolved today"
+                    value={chat.data.resolvedToday}
+                    icon={CheckCircle2}
+                    swatch="bg-[#8B7355]"
+                  />
+                  <StatCard
+                    label="Chats (30d)"
+                    value={chat.data.last30d}
+                    subLabel={`${chat.data.total} total`}
+                    icon={MessagesSquare}
+                    swatch="bg-[#C9A272]"
+                  />
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="rounded-2xl border border-forest-deep/10 bg-white/70 p-4 sm:p-5 lg:col-span-2">
+              <SectionTitle>Chats — last 30 days</SectionTitle>
+              <div className="mt-4 h-64">
+                {chat.status === "loading" && <Spinner />}
+                {chat.status === "ready" && (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={chat.data.trend}>
+                      <defs>
+                        <linearGradient
+                          id="fillChats"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop
+                            offset="5%"
+                            stopColor="#00683a"
+                            stopOpacity={0.35}
+                          />
+                          <stop
+                            offset="95%"
+                            stopColor="#00683a"
+                            stopOpacity={0}
+                          />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#2f4f3f10" />
+                      <XAxis
+                        dataKey="date"
+                        tickFormatter={formatShortDate}
+                        tick={{ fontSize: 11, fill: "#2f4f3f80" }}
+                        tickLine={false}
+                        axisLine={false}
+                        minTickGap={24}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        tick={{ fontSize: 11, fill: "#2f4f3f80" }}
+                        tickLine={false}
+                        axisLine={false}
+                        width={28}
+                      />
+                      <Tooltip
+                        labelFormatter={(l) => formatShortDate(String(l))}
+                        contentStyle={{
+                          borderRadius: 12,
+                          border: "1px solid #2f4f3f1a",
+                          fontSize: 12,
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="chats"
+                        stroke="#00683a"
+                        strokeWidth={2}
+                        fill="url(#fillChats)"
+                        name="Chats"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-forest-deep/10 bg-white/70">
+              <div className="border-b border-forest-deep/10 px-4 py-4 sm:px-5">
+                <SectionTitle>Recent chats</SectionTitle>
+              </div>
+              {chat.status === "loading" && (
+                <div className="py-10">
+                  <Spinner />
+                </div>
+              )}
+              {chat.status === "ready" &&
+                (chat.data.recent.length === 0 ? (
+                  <p className="px-5 py-6 text-sm text-forest-deep/50">
+                    No chats yet.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-forest-deep/5">
+                    {chat.data.recent.map((c) => (
+                      <li
+                        key={c.id}
+                        className="flex items-start justify-between gap-3 px-4 py-3.5 sm:px-5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-forest-deep">
+                            {c.customer_name}
+                          </p>
+                          <p className="truncate text-xs text-forest-deep/60">
+                            {c.last_message ?? "No messages yet"}
+                          </p>
+                          <p className="mt-0.5 text-[11px] tabular-nums text-forest-deep/40">
+                            {formatDateTime(c.updated_at)}
+                          </p>
+                        </div>
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                            CHAT_STATUS_STYLE[c.status] ??
+                              "bg-forest-deep/5 text-forest-deep/60",
+                          )}
+                        >
+                          {CHAT_STATUS_LABEL[c.status] ?? c.status}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ───────── Stat cards (sales, superadmin, …) ───────── */}
+      {showStatsRow &&
+        (stats.status === "error" ? (
+          <ErrorBox message={stats.message} />
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            {stats.status === "loading"
+              ? Array.from({ length: 4 }).map((_, i) => (
+                  <StatCardSkeleton key={i} />
+                ))
+              : statCards}
+          </div>
+        ))}
+
+      {/* ───────── Charts ───────── */}
+      {(showContact || showBarChart) && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          {showContact && (
+            <div
+              className={cn(
+                "rounded-2xl border border-forest-deep/10 bg-white/70 p-4 sm:p-5",
+                showBarChart ? "lg:col-span-2" : "lg:col-span-3",
+              )}
+            >
+              <SectionTitle>Contact submissions — last 30 days</SectionTitle>
+              <div className="mt-4 h-64">
+                {trends.status === "loading" && <Spinner />}
+                {trends.status === "error" && (
+                  <div className="flex h-full items-center justify-center text-sm text-red-600">
+                    {trends.message}
+                  </div>
+                )}
+                {trends.status === "ready" && (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={trends.data}>
+                      <defs>
+                        <linearGradient
+                          id="fillSubmissions"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop
+                            offset="5%"
+                            stopColor="#2f4f3f"
+                            stopOpacity={0.35}
+                          />
+                          <stop
+                            offset="95%"
+                            stopColor="#2f4f3f"
+                            stopOpacity={0}
+                          />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#2f4f3f10" />
+                      <XAxis
+                        dataKey="date"
+                        tickFormatter={formatShortDate}
+                        tick={{ fontSize: 11, fill: "#2f4f3f80" }}
+                        tickLine={false}
+                        axisLine={false}
+                        minTickGap={24}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        tick={{ fontSize: 11, fill: "#2f4f3f80" }}
+                        tickLine={false}
+                        axisLine={false}
+                        width={28}
+                      />
+                      <Tooltip
+                        labelFormatter={(l) => formatShortDate(String(l))}
+                        contentStyle={{
+                          borderRadius: 12,
+                          border: "1px solid #2f4f3f1a",
+                          fontSize: 12,
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="contactSubmissions"
+                        stroke="#2f4f3f"
+                        strokeWidth={2}
+                        fill="url(#fillSubmissions)"
+                        name="Submissions"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+          )}
+
+          {showBarChart && (
+            <div
+              className={cn(
+                "rounded-2xl border border-forest-deep/10 bg-white/70 p-4 sm:p-5",
+                !showContact && "lg:col-span-3",
+              )}
+            >
+              <SectionTitle>Totals by entity</SectionTitle>
+              <div className="mt-4 h-64">
+                {stats.status === "loading" && <Spinner />}
+                {stats.status === "ready" && (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={barData}
+                      layout="vertical"
+                      margin={{ left: 8, right: 8 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke="#2f4f3f10"
+                        horizontal={false}
+                      />
+                      <XAxis
+                        type="number"
+                        allowDecimals={false}
+                        tick={{ fontSize: 11, fill: "#2f4f3f80" }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        type="category"
+                        dataKey="name"
+                        width={90}
+                        tick={{ fontSize: 11, fill: "#2f4f3f80" }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          borderRadius: 12,
+                          border: "1px solid #2f4f3f1a",
+                          fontSize: 12,
+                        }}
+                      />
+                      <Bar
+                        dataKey="total"
+                        fill="#2f4f3f"
+                        radius={[0, 4, 4, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
           )}
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="rounded-2xl border border-forest-deep/10 bg-white/70 p-4 sm:p-5 lg:col-span-2">
-          <h2 className="font-fraunces text-lg text-forest-deep">
-            Contact submissions — last 30 days
-          </h2>
-          <div className="mt-4 h-64">
-            {trends.status === "loading" && (
-              <div className="flex h-full items-center justify-center">
-                <Loader2 className="h-5 w-5 animate-spin text-forest-deep/40" />
-              </div>
-            )}
-            {trends.status === "error" && (
-              <div className="flex h-full items-center justify-center text-sm text-red-600">
-                {trends.message}
-              </div>
-            )}
-            {trends.status === "ready" && (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={trends.data}>
-                  <defs>
-                    <linearGradient
-                      id="fillSubmissions"
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="1"
-                    >
-                      <stop
-                        offset="5%"
-                        stopColor="#2f4f3f"
-                        stopOpacity={0.35}
-                      />
-                      <stop offset="95%" stopColor="#2f4f3f" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#2f4f3f10" />
-                  <XAxis
-                    dataKey="date"
-                    tickFormatter={formatShortDate}
-                    tick={{ fontSize: 11, fill: "#2f4f3f80" }}
-                    tickLine={false}
-                    axisLine={false}
-                    minTickGap={24}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: "#2f4f3f80" }}
-                    tickLine={false}
-                    axisLine={false}
-                    width={28}
-                  />
-                  <Tooltip
-                    labelFormatter={(label) => formatShortDate(String(label))}
-                    contentStyle={{
-                      borderRadius: 12,
-                      border: "1px solid #2f4f3f1a",
-                      fontSize: 12,
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="contactSubmissions"
-                    stroke="#2f4f3f"
-                    strokeWidth={2}
-                    fill="url(#fillSubmissions)"
-                    name="Submissions"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            )}
+      {/* ───────── Recent contact submissions ───────── */}
+      {showContact && (
+        <div className="rounded-2xl border border-forest-deep/10 bg-white/70">
+          <div className="flex items-center justify-between border-b border-forest-deep/10 px-4 py-4 sm:px-5">
+            <SectionTitle>Recent contact submissions</SectionTitle>
           </div>
-        </div>
 
-        <div className="rounded-2xl border border-forest-deep/10 bg-white/70 p-4 sm:p-5">
-          <h2 className="font-fraunces text-lg text-forest-deep">
-            Totals by entity
-          </h2>
-          <div className="mt-4 h-64">
-            {stats.status === "loading" && (
-              <div className="flex h-full items-center justify-center">
-                <Loader2 className="h-5 w-5 animate-spin text-forest-deep/40" />
-              </div>
-            )}
-            {stats.status === "ready" && (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={barData}
-                  layout="vertical"
-                  margin={{ left: 8, right: 8 }}
-                >
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    stroke="#2f4f3f10"
-                    horizontal={false}
-                  />
-                  <XAxis
-                    type="number"
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: "#2f4f3f80" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={90}
-                    tick={{ fontSize: 11, fill: "#2f4f3f80" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: 12,
-                      border: "1px solid #2f4f3f1a",
-                      fontSize: 12,
-                    }}
-                  />
-                  <Bar dataKey="total" fill="#2f4f3f" radius={[0, 4, 4, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
-      </div>
+          {recentActivity.status === "loading" && (
+            <div className="py-10">
+              <Spinner />
+            </div>
+          )}
 
-      <div className="rounded-2xl border border-forest-deep/10 bg-white/70">
-        <div className="flex items-center justify-between border-b border-forest-deep/10 px-4 py-4 sm:px-5">
-          <h2 className="font-fraunces text-lg text-forest-deep">
-            Recent contact submissions
-          </h2>
-        </div>
+          {recentActivity.status === "error" && (
+            <div className="px-5 py-6 text-sm text-red-600">
+              {recentActivity.message}
+            </div>
+          )}
 
-        {recentActivity.status === "loading" && (
-          <div className="flex items-center justify-center py-10">
-            <Loader2 className="h-5 w-5 animate-spin text-forest-deep/40" />
-          </div>
-        )}
-
-        {recentActivity.status === "error" && (
-          <div className="px-5 py-6 text-sm text-red-600">
-            {recentActivity.message}
-          </div>
-        )}
-
-        {recentActivity.status === "ready" && (
-          <>
-            {recentActivity.data.length === 0 ? (
+          {recentActivity.status === "ready" &&
+            (recentActivity.data.length === 0 ? (
               <p className="px-5 py-6 text-sm text-forest-deep/50">
                 No contact submissions yet.
               </p>
@@ -496,79 +821,73 @@ export default function AdminDashboardPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {recentActivity.data.map(
-                        (submission: RecentSubmission) => (
-                          <tr
-                            key={submission.id}
-                            className="border-t border-forest-deep/5 text-forest-deep/80"
-                          >
-                            <td className="px-5 py-3 font-medium text-forest-deep">
-                              {submission.name}
-                            </td>
-                            <td className="px-5 py-3">{submission.email}</td>
-                            <td className="px-5 py-3">
-                              {submission.subject ?? "—"}
-                            </td>
-                            <td className="px-5 py-3 tabular-nums">
-                              {new Date(
-                                submission.created_at,
-                              ).toLocaleDateString("en-PH", {
+                      {recentActivity.data.map((s) => (
+                        <tr
+                          key={s.id}
+                          className="border-t border-forest-deep/5 text-forest-deep/80"
+                        >
+                          <td className="px-5 py-3 font-medium text-forest-deep">
+                            {s.name}
+                          </td>
+                          <td className="px-5 py-3">{s.email}</td>
+                          <td className="px-5 py-3">{s.subject ?? "—"}</td>
+                          <td className="px-5 py-3 tabular-nums">
+                            {new Date(s.created_at).toLocaleDateString(
+                              "en-PH",
+                              {
                                 month: "short",
                                 day: "numeric",
                                 year: "numeric",
-                              })}
-                            </td>
-                            <td className="px-5 py-3">
-                              <span
-                                className={cn(
-                                  "rounded-full px-2.5 py-1 text-xs font-medium",
-                                  submission.is_read
-                                    ? "bg-[#00683a]/10 text-forest-deep"
-                                    : "bg-red-100 text-red-700",
-                                )}
-                              >
-                                {submission.is_read ? "Read" : "Unread"}
-                              </span>
-                            </td>
-                          </tr>
-                        ),
-                      )}
+                              },
+                            )}
+                          </td>
+                          <td className="px-5 py-3">
+                            <span
+                              className={cn(
+                                "rounded-full px-2.5 py-1 text-xs font-medium",
+                                s.is_read
+                                  ? "bg-[#00683a]/10 text-forest-deep"
+                                  : "bg-red-100 text-red-700",
+                              )}
+                            >
+                              {s.is_read ? "Read" : "Unread"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
 
                 <ul className="divide-y divide-forest-deep/5 sm:hidden">
-                  {recentActivity.data.map((submission: RecentSubmission) => (
+                  {recentActivity.data.map((s) => (
                     <li
-                      key={submission.id}
+                      key={s.id}
                       className="flex items-center justify-between px-4 py-3.5"
                     >
                       <div className="min-w-0">
-                        <p className="font-medium text-forest-deep">
-                          {submission.name}
-                        </p>
+                        <p className="font-medium text-forest-deep">{s.name}</p>
                         <p className="truncate text-xs text-forest-deep/60">
-                          {submission.subject ?? submission.email}
+                          {s.subject ?? s.email}
                         </p>
                       </div>
                       <span
                         className={cn(
                           "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
-                          submission.is_read
+                          s.is_read
                             ? "bg-[#00683a]/10 text-forest-deep"
                             : "bg-red-100 text-red-700",
                         )}
                       >
-                        {submission.is_read ? "Read" : "Unread"}
+                        {s.is_read ? "Read" : "Unread"}
                       </span>
                     </li>
                   ))}
                 </ul>
               </>
-            )}
-          </>
-        )}
-      </div>
+            ))}
+        </div>
+      )}
     </div>
   );
 }

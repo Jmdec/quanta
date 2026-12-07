@@ -3,99 +3,17 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  LayoutDashboard,
-  Package,
-  Users,
-  Settings,
-  Newspaper,
-  ClipboardList,
-  Bot,
-  MessagesSquare,
-  Quote, // NEW — Feedback
-  ChevronLeft,
-  ChevronRight,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/use-auth";
+import { findNavItem, navItems } from "@/components/admin/nav-items";
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-
-const navItems = [
-  {
-    label: "Dashboard",
-    href: "/admin",
-    icon: LayoutDashboard,
-  },
-  {
-    label: "Job Listings",
-    href: "/admin/job-listing",
-    icon: Package,
-  },
-  {
-    label: "Job Applications",
-    href: "/admin/job-applications",
-    icon: ClipboardList,
-  },
-  {
-    label: "Group of Companies",
-    href: "/admin/group-companies",
-    icon: Users,
-  },
-  {
-    label: "News",
-    href: "/admin/news",
-    icon: Newspaper,
-  },
-  {
-    label: "Gallery",
-    href: "/admin/gallery",
-    icon: Package,
-  },
-  {
-    label: "Brand",
-    href: "/admin/brand",
-    icon: Package,
-  },
-  // {
-  //   label: "Institutional-products",
-  //   href: "/admin/institutional-products",
-  //   icon: Package,
-  // },
-
-  {
-    label: "Our Customers",
-    href: "/admin/customers",
-    icon: Users,
-  },
-  // NEW — customer testimonials ("Smart Choices, Real Value" section)
-  {
-    label: "Feedback",
-    href: "/admin/feedback",
-    icon: Quote,
-  },
-  {
-    label: "Contact",
-    href: "/admin/contact",
-    icon: Package,
-  },
-  // Live customer conversations (WebSocket inbox)
-  {
-    label: "Live Chat",
-    href: "/admin/live-agent",
-    icon: MessagesSquare,
-  },
-  // Manage the chatbot's answers + unanswered questions
-  {
-    label: "Chatbot",
-    href: "/admin/chatbot",
-    icon: Bot,
-  },
-];
 
 interface AdminSidebarProps {
   collapsed: boolean;
@@ -111,14 +29,16 @@ export default function AdminSidebar({
   onMobileClose,
 }: AdminSidebarProps) {
   const pathname = usePathname();
+  const { user, can } = useAuth();
 
-  const isActive = (href: string) =>
-    href === "/admin" ? pathname === href : pathname?.startsWith(href);
+  // Only the pages this user has permission for.
+  const visibleItems = navItems.filter((item) => can(item.permission));
+  const activeHref = findNavItem(pathname)?.href;
 
   const nav = (
     <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-      {navItems.map(({ label, href, icon: Icon }) => {
-        const active = isActive(href);
+      {visibleItems.map(({ label, href, icon: Icon }) => {
+        const active = href === activeHref;
 
         return (
           <Link
@@ -141,6 +61,20 @@ export default function AdminSidebar({
         );
       })}
     </nav>
+  );
+
+  const userInfo = user && (
+    <div
+      className={cn(
+        "border-t border-cream/10 p-3 text-xs",
+        collapsed && "lg:hidden",
+      )}
+    >
+      <p className="truncate font-medium text-cream">{user.name}</p>
+      <p className="truncate capitalize text-cream/60">
+        {user.roles.join(", ")}
+      </p>
+    </div>
   );
 
   return (
@@ -174,6 +108,7 @@ export default function AdminSidebar({
         </div>
 
         {nav}
+        {userInfo}
       </aside>
 
       {/* Mobile Sidebar */}
@@ -196,6 +131,7 @@ export default function AdminSidebar({
           </SheetHeader>
 
           {nav}
+          {userInfo}
         </SheetContent>
       </Sheet>
     </>

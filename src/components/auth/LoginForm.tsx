@@ -1,3 +1,4 @@
+// File: components/auth/LoginForm.tsx
 "use client";
 
 import { useState } from "react";
@@ -8,6 +9,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
+import { homeFor } from "@/lib/admin-home";
 
 export function LoginForm() {
   const router = useRouter();
@@ -28,8 +30,8 @@ export function LoginForm() {
 
     try {
       // login() hits /api/auth/login, sets cookies server-side, and updates
-      // the shared AuthProvider context — so by the time we redirect,
-      // useAuth().isAdmin etc. downstream are already correct.
+      // the shared AuthProvider context. The returned user carries `roles`
+      // and `permissions`, so we can send staff to their first allowed page.
       const user = await login({ email, password });
 
       setFailedAttempts(0);
@@ -38,11 +40,8 @@ export function LoginForm() {
         description: "Welcome back!",
       });
 
-      if (user.role === "admin") {
-        router.push("/admin/dashboard");
-      } else {
-        router.push("/");
-      }
+      // Customers -> "/", staff -> first admin page they may open.
+      router.push(homeFor(user));
       router.refresh();
     } catch (err) {
       const attempts = failedAttempts + 1;
