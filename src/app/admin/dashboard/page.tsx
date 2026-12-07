@@ -33,6 +33,8 @@ import {
 
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
+import { ExportMenu } from "@/components/admin/export-menu";
+import type { ReportTable } from "@/lib/export-analytics";
 
 /* ─────────────────────────────────────────────
    TYPES
@@ -250,6 +252,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
    - job-listing / group-companies / brand /
      institutional-products .view -> their cards
    Superadmin has every permission, so sees all.
+   Export (Excel / PDF) covers only what the user can see.
 ───────────────────────────────────────────── */
 export default function AdminDashboardPage() {
   const router = useRouter();
@@ -451,6 +454,118 @@ export default function AdminDashboardPage() {
 
   const eyebrow = showChat && !needsStats ? "Live chat overview" : "Dashboard";
 
+  /* ───────── Export: only what this user may see, only once loaded ───────── */
+  function buildReport(): ReportTable[] {
+    const out: ReportTable[] = [];
+
+    if (stats.status === "ready") {
+      const d = stats.data;
+      const rows: (string | number)[][] = [];
+
+      if (showContact) {
+        rows.push(
+          [
+            "Contact inquiries (30d)",
+            d.contactInquiries.last30d,
+            d.contactInquiries.total,
+            d.contactInquiries.deltaPercent ?? "—",
+          ],
+          ["Unread inquiries", d.unreadContactSubmissions, "", ""],
+        );
+      }
+      if (showCustomers)
+        rows.push([
+          "Customers",
+          d.customers.last30d,
+          d.customers.total,
+          d.customers.deltaPercent ?? "—",
+        ]);
+      if (showProducts)
+        rows.push([
+          "Institutional products",
+          d.institutionalProducts.last30d,
+          d.institutionalProducts.total,
+          d.institutionalProducts.deltaPercent ?? "—",
+        ]);
+      if (showJobs)
+        rows.push([
+          "Job listings (active / total)",
+          d.jobListings.active,
+          d.jobListings.total,
+          "",
+        ]);
+      if (showGroups)
+        rows.push(["Group companies", "", d.groupCompanies.total, ""]);
+      if (showBrands) rows.push(["Brands", "", d.brands.total, ""]);
+
+      if (rows.length)
+        out.push({
+          title: "Summary",
+          head: ["Metric", "Last 30 days", "Total", "Change %"],
+          rows,
+        });
+    }
+
+    if (showContact && trends.status === "ready")
+      out.push({
+        title: "Contact submissions (30d)",
+        head: ["Date", "Submissions"],
+        rows: trends.data.map((t) => [t.date, t.contactSubmissions]),
+      });
+
+    if (showContact && recentActivity.status === "ready")
+      out.push({
+        title: "Recent contact submissions",
+        head: ["Name", "Email", "Subject", "Received", "Status"],
+        rows: recentActivity.data.map((s) => [
+          s.name,
+          s.email,
+          s.subject ?? "—",
+          new Date(s.created_at).toLocaleDateString("en-PH"),
+          s.is_read ? "Read" : "Unread",
+        ]),
+      });
+
+    if (showChat && chat.status === "ready") {
+      const c = chat.data;
+      out.push({
+        title: "Live chat summary",
+        head: ["Metric", "Value"],
+        rows: [
+          ["Open chats", c.open],
+          ["Waiting for an agent", c.waiting],
+          ["Resolved today", c.resolvedToday],
+          ["Chats (30d)", c.last30d],
+          ["Chats (all time)", c.total],
+        ],
+      });
+      out.push({
+        title: "Chats (30d)",
+        head: ["Date", "Chats"],
+        rows: c.trend.map((t) => [t.date, t.chats]),
+      });
+      out.push({
+        title: "Recent chats",
+        head: ["Customer", "Status", "Last message", "Updated"],
+        rows: c.recent.map((r) => [
+          r.customer_name,
+          CHAT_STATUS_LABEL[r.status] ?? r.status,
+          r.last_message ?? "—",
+          formatDateTime(r.updated_at),
+        ]),
+      });
+    }
+
+    return out;
+  }
+
+  const stillLoading = [
+    needsStats && stats.status === "loading",
+    showContact &&
+      (trends.status === "loading" || recentActivity.status === "loading"),
+    showChat && chat.status === "loading",
+  ].some(Boolean);
+
   return (
     <div className="space-y-6 sm:space-y-8">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -462,6 +577,14 @@ export default function AdminDashboardPage() {
             Welcome back, {user?.name?.split(" ")[0] ?? "there"}
           </h1>
         </div>
+
+        {!nothingToShow && (
+          <ExportMenu
+            getTables={buildReport}
+            preparedFor={user?.name}
+            disabled={stillLoading}
+          />
+        )}
       </div>
 
       {nothingToShow && (
