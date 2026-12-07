@@ -29,7 +29,7 @@ const TEASER_KEY = "quanta_teaser_dismissed";
 const OFFLINE_REPLY =
   "⚠️ Sorry, I couldn't process that right now. Please try again in a moment or email us at wecare@quantapaper.com.";
 const WAIT_NOTICE =
-  "Sorry for the wait! 🙏 Our team is still busy. You can leave your email or phone number here and we'll get back to you.";
+  "Thank you for your patience! 🙏 We currently have several inquiries in queue. Please leave your email address or phone number, and our team will get back to you as soon as possible.";
 // Custom chat icon. Put your image in /public (square PNG/WEBP/SVG, at least
 // 256×256). If the file is missing, the default icons are shown instead.
 const CHAT_ICON_SRC = "/chatbot-icon.png";
