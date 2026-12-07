@@ -13,9 +13,12 @@ type Message = {
   suggestions?: string[];
 };
 type BotReply = { text: string; suggestions: string[] };
-type LiveStep = "idle" | "askName" | "askConcern" | "live";
+type LiveStep = "idle" | "askName" | "askConcern" | "askContact" | "live";
 
 const HOURS = "Mon–Sun 9AM–6PM";
+const OPEN_HOUR = 9; // Philippine time
+const CLOSE_HOUR = 18;
+const WAIT_NOTICE_MS = 90_000;
 const BACK_CHIP = "← Back to main menu";
 const LIVE_CHIP = "💬 Talk to a person";
 const BOT_CHIP = "🤖 Back to assistant";
@@ -25,6 +28,8 @@ const VISITOR_KEY = "quanta_visitor_id";
 const TEASER_KEY = "quanta_teaser_dismissed";
 const OFFLINE_REPLY =
   "⚠️ Sorry, I couldn't process that right now. Please try again in a moment or email us at wecare@quantapaper.com.";
+const WAIT_NOTICE =
+  "Sorry for the wait! 🙏 Our team is still busy. You can leave your email or phone number here and we'll get back to you.";
 // Custom chat icon. Put your image in /public (square PNG/WEBP/SVG, at least
 // 256×256). If the file is missing, the default icons are shown instead.
 const CHAT_ICON_SRC = "/chatbot-icon.png";
@@ -33,6 +38,22 @@ const withBack = (s: string[]) =>
   s.includes(BACK_CHIP) ? s : [...s, BACK_CHIP];
 const withLive = (s: string[]) =>
   s.includes(LIVE_CHIP) ? s : [...s, LIVE_CHIP];
+
+/** True during business hours, always judged in Philippine time. */
+function isOpenNow(): boolean {
+  try {
+    const h = Number(
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Manila",
+        hour: "numeric",
+        hourCycle: "h23",
+      }).format(new Date()),
+    );
+    return h >= OPEN_HOUR && h < CLOSE_HOUR;
+  } catch {
+    return true;
+  }
+}
 
 /** Permanent id for this browser, so one visitor keeps one conversation. */
 function getVisitorId(): string {
@@ -189,7 +210,12 @@ export function Chatbot() {
   const [liveStep, setLiveStep] = useState<LiveStep>("idle");
   const [liveToken, setLiveToken] = useState<string | null>(null);
   const [pendingName, setPendingName] = useState("");
+  const [pendingConcern, setPendingConcern] = useState("");
   const [agentJoined, setAgentJoined] = useState(false);
+  const [agentTyping, setAgentTyping] = useState(false);
+
+  // Business hours (Philippine time). Starts true so server and client match.
+  const [open, setOpen] = useState(true);
 
   // Typewriter greeting teaser (shown next to the icon while chat is closed)
   const [greeting, setGreeting] = useState("");
@@ -201,6 +227,7 @@ export function Chatbot() {
   const menuRef = useRef<string[]>([]);
   const isOpenRef = useRef(false);
   const seenRef = useRef<Set<number>>(new Set()); // server message ids already shown (dedupe)
+  const waitNoticeRef = useRef(false); // "sorry for the wait" shown for this live chat
 
   const nextId = (prefix: string) => `${prefix}-${++idRef.current}`;
 
@@ -214,6 +241,14 @@ export function Chatbot() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
+
+  // Keep the open/closed state fresh (checked every minute).
+  useEffect(() => {
+    const update = () => setOpen(isOpenNow());
+    update();
+    const t = setInterval(update, 60_000);
+    return () => clearInterval(t);
+  }, []);
 
   // Teaser: computed on the client only (avoids hydration mismatch).
   useEffect(() => {
@@ -252,7 +287,10 @@ export function Chatbot() {
     if (seenRef.current.has(m.id)) return;
     seenRef.current.add(m.id);
     if (m.sender === "notice") return; // admin-only, never show to the customer
-    if (m.sender === "admin") setAgentJoined(true);
+    if (m.sender === "admin") {
+      setAgentJoined(true);
+      setAgentTyping(false);
+    }
     const fromCustomer = m.sender === "customer";
     addMsg(m.body, fromCustomer ? "user" : "bot");
     if (!fromCustomer && !isOpenRef.current) setUnreadCount((n) => n + 1);
@@ -304,6 +342,7 @@ export function Chatbot() {
         if (stop || !res.ok || !json.success) return;
         (json.data.messages as ChatPayload[]).forEach(showServerMessage);
         if (json.data.agent_name) setAgentJoined(true);
+        setAgentTyping(Boolean(json.data.agent_typing));
         if (json.data.status === "closed") endLive(false);
       } catch {
         /* try again on the next tick */
@@ -319,6 +358,18 @@ export function Chatbot() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveToken]);
+
+  // No agent after 90 seconds (during business hours): show a one-time notice.
+  useEffect(() => {
+    if (!liveToken || agentJoined || !open || waitNoticeRef.current) return;
+    const t = setTimeout(() => {
+      waitNoticeRef.current = true;
+      addMsg(WAIT_NOTICE, "bot");
+      if (!isOpenRef.current) setUnreadCount((n) => n + 1);
+    }, WAIT_NOTICE_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveToken, agentJoined, open]);
 
   // Bot welcome, loaded from Laravel the first time the chat opens.
   useEffect(() => {
@@ -343,29 +394,47 @@ export function Chatbot() {
     setLiveToken(null);
     setLiveStep("idle");
     setPendingName("");
+    setPendingConcern("");
     setAgentJoined(false);
+    setAgentTyping(false);
     seenRef.current = new Set();
+    waitNoticeRef.current = false;
     if (announce)
       addMsg("You're back with our assistant. 😊", "bot", menuRef.current);
   }
 
-  async function startLive(name: string, concern: string) {
+  async function startLive(name: string, concern: string, contact?: string) {
+    // The contact goes inside the first message, so no backend change is needed.
+    const fullConcern = contact
+      ? `${concern.slice(0, 800)}\n\n📞 Contact: ${contact}`
+      : concern;
+
     const data = await postJson("/api/chat/start", {
       name,
-      concern,
+      concern: fullConcern,
       visitor_id: getVisitorId(),
     });
     localStorage.setItem(TOKEN_KEY, data.token);
     seenRef.current = new Set();
     if (data.message_id) seenRef.current.add(data.message_id); // concern already shown locally
+    waitNoticeRef.current = false;
     setAgentJoined(false);
     setLiveToken(data.token);
     setLiveStep("live");
-    addMsg(
-      `Thanks, ${name}! We've received your message. A team member will reply here as soon as one is available. (${HOURS})\n\nYou can keep chatting with the assistant anytime.`,
-      "bot",
-      [BOT_CHIP],
-    );
+
+    if (contact) {
+      addMsg(
+        `Thanks, ${name}! We're currently offline, but we've received your message and will reach you at ${contact} when we're back. (${HOURS})\n\nYou can keep chatting with the assistant anytime.`,
+        "bot",
+        [BOT_CHIP],
+      );
+    } else {
+      addMsg(
+        `Thanks, ${name}! We've received your message. A team member will reply here as soon as one is available. (${HOURS})\n\nYou can keep chatting with the assistant anytime.`,
+        "bot",
+        [BOT_CHIP],
+      );
+    }
   }
 
   async function sendMessage(raw: string) {
@@ -383,16 +452,48 @@ export function Chatbot() {
       return;
     }
 
-    // ── Live chat: ask concern, then start the chat with it as the first message
+    // ── Live chat: ask concern
     if (liveStep === "askConcern") {
+      const concern = text.slice(0, 1000);
+      setInput("");
+      addMsg(text, "user");
+
+      // Offline: collect an email or number before sending.
+      if (!isOpenNow()) {
+        setPendingConcern(concern);
+        addMsg(
+          "Thanks! What's the best email or phone number to reach you at?",
+          "bot",
+        );
+        setLiveStep("askContact");
+        return;
+      }
+
+      setIsTyping(true);
+      try {
+        await startLive(pendingName, concern);
+      } catch {
+        setLiveStep("idle");
+        setPendingName("");
+        addMsg(OFFLINE_REPLY, "bot", menuRef.current);
+      } finally {
+        setIsTyping(false);
+      }
+      return;
+    }
+
+    // ── Live chat (offline): ask email / number, then send everything
+    if (liveStep === "askContact") {
+      const contact = text.slice(0, 150);
       setInput("");
       addMsg(text, "user");
       setIsTyping(true);
       try {
-        await startLive(pendingName, text.slice(0, 1000));
+        await startLive(pendingName, pendingConcern, contact);
       } catch {
         setLiveStep("idle");
         setPendingName("");
+        setPendingConcern("");
         addMsg(OFFLINE_REPLY, "bot", menuRef.current);
       } finally {
         setIsTyping(false);
@@ -423,7 +524,17 @@ export function Chatbot() {
     // ── Start live chat
     if (text === LIVE_CHIP) {
       addMsg(text, "user");
-      addMsg("Happy to connect you with our team 😊 What's your name?", "bot");
+      if (isOpenNow()) {
+        addMsg(
+          "Happy to connect you with our team 😊 What's your name?",
+          "bot",
+        );
+      } else {
+        addMsg(
+          `We're currently offline. Our hours are ${HOURS} (Philippine time). 🌙\n\nLeave a message and we'll get back to you. What's your name?`,
+          "bot",
+        );
+      }
       setLiveStep("askName");
       return;
     }
@@ -449,6 +560,7 @@ export function Chatbot() {
   }
 
   const isLive = liveStep === "live";
+  const collecting = liveStep === "askConcern" || liveStep === "askContact";
 
   return (
     <div className="fixed bottom-8 right-8 z-50">
@@ -479,13 +591,19 @@ export function Chatbot() {
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <div
                       className={`w-1.5 h-1.5 rounded-full ${
-                        agentJoined ? "bg-lime-300" : "bg-amber-300"
+                        agentJoined
+                          ? "bg-lime-300"
+                          : open
+                            ? "bg-amber-300"
+                            : "bg-neutral-300"
                       }`}
                     />
                     <p className="text-green-50/90 text-xs">
                       {agentJoined
                         ? "Live chat with our team"
-                        : "Waiting for a team member"}
+                        : open
+                          ? "Waiting for a team member"
+                          : "Offline · we'll reply in business hours"}
                     </p>
                   </div>
                 )}
@@ -504,7 +622,7 @@ export function Chatbot() {
           <div className="bg-neutral-50 px-4 py-2 flex items-center justify-between gap-4 flex-shrink-0 border-b border-neutral-200">
             <div className="flex items-center gap-1.5 text-neutral-500 text-xs font-medium">
               <Clock className="w-3 h-3" />
-              <span>{HOURS}</span>
+              <span>{open ? HOURS : `${HOURS} · Offline now`}</span>
             </div>
             {isLive && (
               <button
@@ -552,7 +670,7 @@ export function Chatbot() {
               </div>
             ))}
 
-            {isTyping && (
+            {(isTyping || agentTyping) && (
               <div className="flex items-start">
                 <div className="bg-neutral-100 border border-neutral-200 rounded-2xl rounded-bl-sm px-4 py-3">
                   <div className="flex gap-1">
@@ -575,15 +693,19 @@ export function Chatbot() {
             <div className="flex gap-2 items-center">
               <input
                 type="text"
-                maxLength={isLive || liveStep === "askConcern" ? 1000 : 500}
+                maxLength={isLive || collecting ? 1000 : 500}
                 placeholder={
                   liveStep === "askName"
                     ? "Your name…"
                     : liveStep === "askConcern"
                       ? "Your concern…"
-                      : isLive
-                        ? "Message our team…"
-                        : "Ask about Quanta Paper products…"
+                      : liveStep === "askContact"
+                        ? "Email or phone number…"
+                        : isLive
+                          ? agentJoined || open
+                            ? "Message our team…"
+                            : "Leave a message…"
+                          : "Ask about Quanta Paper products…"
                 }
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
