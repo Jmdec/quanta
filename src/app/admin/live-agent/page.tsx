@@ -1,14 +1,14 @@
-// File: app/admin/live-chat/page.tsx
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, MessageSquare, Search, Send } from "lucide-react";
-import { ChatPayload, ConversationSummary } from "@/types/live-chat";
+import { useAuth } from "@/hooks/use-auth";
+import { ChatAgent, ChatPayload, ConversationSummary } from "@/types/live-chat";
 
 const POLL_MS = 3000;
 
-type Filter = "all" | "unread" | "closed";
+type Filter = "all" | "pending" | "unread" | "closed";
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { cache: "no-store", ...init });
@@ -71,6 +71,9 @@ function Avatar({ name, size = "md" }: { name: string; size?: "md" | "lg" }) {
 }
 
 export default function AdminLiveChatPage() {
+  const { user } = useAuth();
+  const isSuper = !!user?.roles.includes("superadmin");
+
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [messages, setMessages] = useState<ChatPayload[]>([]);
@@ -80,6 +83,9 @@ export default function AdminLiveChatPage() {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
 
+  const [agents, setAgents] = useState<ChatAgent[]>([]);
+  const [isAssigning, setIsAssigning] = useState(false);
+
   const selectedRef = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastKeyRef = useRef("");
@@ -88,6 +94,14 @@ export default function AdminLiveChatPage() {
   useEffect(() => {
     selectedRef.current = selectedId;
   }, [selectedId]);
+
+  // Superadmin needs the list of agents to assign chats to.
+  useEffect(() => {
+    if (!isSuper) return;
+    api<ChatAgent[]>("/api/admin/chat/agents")
+      .then(setAgents)
+      .catch(() => {});
+  }, [isSuper]);
 
   // Scroll to the newest message only when it changes (not on every poll).
   useEffect(() => {
@@ -117,6 +131,14 @@ export default function AdminLiveChatPage() {
         setConversations(
           list.map((c) => (c.id === openId ? { ...c, unread_admin: 0 } : c)),
         );
+
+        // The open chat left this user's list (e.g. it was reassigned away).
+        if (openId && !list.some((c) => c.id === openId)) {
+          setSelectedId(null);
+          setMessages([]);
+          setConnected(true);
+          return;
+        }
 
         if (openId) {
           const d = await api<{ messages: ChatPayload[] }>(
@@ -203,12 +225,38 @@ export default function AdminLiveChatPage() {
     }
   }
 
+  async function assignAgent(agentId: number) {
+    if (!selectedId) return;
+    setIsAssigning(true);
+    try {
+      await api(`/api/admin/chat/conversations/${selectedId}/assign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agent_id: agentId }),
+      });
+      toast.success("Chat assigned.");
+      await refreshRef.current();
+      // refresh workload counts
+      api<ChatAgent[]>("/api/admin/chat/agents")
+        .then(setAgents)
+        .catch(() => {});
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to assign");
+    } finally {
+      setIsAssigning(false);
+    }
+  }
+
   const selected = conversations.find((c) => c.id === selectedId);
   const unreadTotal = conversations.reduce((n, c) => n + c.unread_admin, 0);
+  const pendingTotal = conversations.filter(
+    (c) => c.status === "pending",
+  ).length;
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return conversations.filter((c) => {
+      if (filter === "pending" && c.status !== "pending") return false;
       if (filter === "unread" && c.unread_admin === 0) return false;
       if (filter === "closed" && c.status !== "closed") return false;
       if (!q) return true;
@@ -243,6 +291,9 @@ export default function AdminLiveChatPage() {
 
   const tabs: { id: Filter; label: string; count?: number }[] = [
     { id: "all", label: "All" },
+    ...(isSuper
+      ? [{ id: "pending" as const, label: "Pending", count: pendingTotal }]
+      : []),
     { id: "unread", label: "Unread", count: unreadTotal },
     { id: "closed", label: "Closed" },
   ];
@@ -255,7 +306,9 @@ export default function AdminLiveChatPage() {
             Live chat
           </h1>
           <p className="text-sm font-medium text-neutral-800">
-            Customers who asked to talk to a person. Updates every few seconds.
+            {isSuper
+              ? "New chats wait in Pending until you assign an agent. Updates every few seconds."
+              : "Chats assigned to you. Updates every few seconds."}
           </p>
         </div>
         <span
@@ -266,7 +319,7 @@ export default function AdminLiveChatPage() {
           }`}
         >
           <span
-            className={`h-2 w-2 rounded-full ${connected ? "bg-[#e3efe5]0" : "bg-amber-500"}`}
+            className={`h-2 w-2 rounded-full ${connected ? "bg-emerald-600" : "bg-amber-500"}`}
           />
           {connected ? "Live" : "Connecting…"}
         </span>
@@ -321,7 +374,9 @@ export default function AdminLiveChatPage() {
             {visible.length === 0 && (
               <p className="p-8 text-center text-sm text-neutral-500">
                 {conversations.length === 0
-                  ? "No conversations yet."
+                  ? isSuper
+                    ? "No conversations yet."
+                    : "No chats assigned to you yet."
                   : "No chats match this view."}
               </p>
             )}
@@ -373,12 +428,21 @@ export default function AdminLiveChatPage() {
                         <span className="shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
                           {c.unread_admin}
                         </span>
+                      ) : c.status === "pending" ? (
+                        <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                          Pending
+                        </span>
                       ) : c.status === "closed" ? (
                         <span className="shrink-0 rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500">
                           Closed
                         </span>
                       ) : null}
                     </div>
+                    {isSuper && c.assigned_agent && (
+                      <p className="mt-0.5 truncate text-[11px] text-neutral-400">
+                        Agent: {c.assigned_agent}
+                      </p>
+                    )}
                   </div>
                 </button>
               );
@@ -406,7 +470,7 @@ export default function AdminLiveChatPage() {
             </div>
           ) : (
             <>
-              <header className="flex items-center gap-3 border-b border-neutral-200 px-4 py-3">
+              <header className="flex flex-wrap items-center gap-3 border-b border-neutral-200 px-4 py-3">
                 <button
                   onClick={() => setSelectedId(null)}
                   aria-label="Back to inbox"
@@ -424,17 +488,25 @@ export default function AdminLiveChatPage() {
                       className={`inline-flex items-center gap-1.5 font-medium ${
                         selected.status === "open"
                           ? "text-[#0b5a32]"
-                          : "text-neutral-500"
+                          : selected.status === "pending"
+                            ? "text-amber-700"
+                            : "text-neutral-500"
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
                           selected.status === "open"
-                            ? "bg-[#e3efe5]0"
-                            : "bg-neutral-400"
+                            ? "bg-emerald-600"
+                            : selected.status === "pending"
+                              ? "bg-amber-500"
+                              : "bg-neutral-400"
                         }`}
                       />
-                      {selected.status === "open" ? "Open" : "Closed"}
+                      {selected.status === "pending"
+                        ? "Pending"
+                        : selected.status === "open"
+                          ? `Open${selected.assigned_agent ? ` · ${selected.assigned_agent}` : ""}`
+                          : "Closed"}
                     </span>
                     {selected.customer_email && (
                       <span className="truncate">
@@ -443,7 +515,28 @@ export default function AdminLiveChatPage() {
                     )}
                   </p>
                 </div>
-                {selected.status === "open" && (
+
+                {isSuper && (
+                  <select
+                    value={selected.assigned_to ?? ""}
+                    disabled={isAssigning}
+                    onChange={(e) =>
+                      e.target.value && assignAgent(Number(e.target.value))
+                    }
+                    className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700 focus:border-emerald-600 focus:outline-none disabled:opacity-50"
+                  >
+                    <option value="" disabled>
+                      {selected.assigned_to ? "Reassign to…" : "Assign to…"}
+                    </option>
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.open_chats} open)
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {selected.status !== "closed" && (
                   <button
                     onClick={closeConversation}
                     className="rounded-lg border border-neutral-300 px-3.5 py-2 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50"
@@ -502,36 +595,44 @@ export default function AdminLiveChatPage() {
                 })}
               </div>
 
-              {selected.status === "closed" ? (
+              {selected.status === "closed" && (
                 <div className="border-t border-neutral-200 bg-neutral-50 px-4 py-3 text-center text-sm text-neutral-500">
                   This chat is closed. Replying will reopen it.
                 </div>
-              ) : null}
+              )}
 
-              <div className="flex items-end gap-2 border-t border-neutral-200 bg-white p-3">
-                <textarea
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      sendReply();
-                    }
-                  }}
-                  rows={1}
-                  maxLength={1000}
-                  placeholder="Write a reply. Enter to send, Shift+Enter for a new line."
-                  className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-[15px] text-neutral-900 caret-emerald-700 placeholder-neutral-500 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
-                />
-                <button
-                  onClick={sendReply}
-                  disabled={!input.trim() || isSending}
-                  aria-label="Send reply"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-800 text-white transition hover:bg-emerald-900 disabled:opacity-30"
-                >
-                  <Send className="h-4 w-4" />
-                </button>
-              </div>
+              {selected.status === "pending" ? (
+                <div className="border-t border-neutral-200 bg-amber-50 px-4 py-3 text-center text-sm text-amber-800">
+                  {isSuper
+                    ? "Pick an agent above to take this chat."
+                    : "This chat has not been assigned yet."}
+                </div>
+              ) : (
+                <div className="flex items-end gap-2 border-t border-neutral-200 bg-white p-3">
+                  <textarea
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        sendReply();
+                      }
+                    }}
+                    rows={1}
+                    maxLength={1000}
+                    placeholder="Write a reply. Enter to send, Shift+Enter for a new line."
+                    className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-[15px] text-neutral-900 caret-emerald-700 placeholder-neutral-500 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                  />
+                  <button
+                    onClick={sendReply}
+                    disabled={!input.trim() || isSending}
+                    aria-label="Send reply"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-800 text-white transition hover:bg-emerald-900 disabled:opacity-30"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
             </>
           )}
         </section>

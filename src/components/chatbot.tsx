@@ -21,6 +21,7 @@ const LIVE_CHIP = "💬 Talk to a person";
 const BOT_CHIP = "🤖 Back to assistant";
 const POLL_MS = 3000;
 const TOKEN_KEY = "quanta_live_chat_token";
+const VISITOR_KEY = "quanta_visitor_id";
 const TEASER_KEY = "quanta_teaser_dismissed";
 const OFFLINE_REPLY =
   "⚠️ Sorry, I couldn't process that right now. Please try again in a moment or email us at wecare@quantapaper.com.";
@@ -32,6 +33,20 @@ const withBack = (s: string[]) =>
   s.includes(BACK_CHIP) ? s : [...s, BACK_CHIP];
 const withLive = (s: string[]) =>
   s.includes(LIVE_CHIP) ? s : [...s, LIVE_CHIP];
+
+/** Permanent id for this browser, so one visitor keeps one conversation. */
+function getVisitorId(): string {
+  try {
+    let id = localStorage.getItem(VISITOR_KEY);
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem(VISITOR_KEY, id);
+    }
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
 
 /** Greeting based on the visitor's own local time. */
 function getGreeting() {
@@ -259,6 +274,7 @@ export function Chatbot() {
         }
         welcomeRequested.current = true; // skip the bot welcome, we have history
         (json.data.messages as ChatPayload[]).forEach(showServerMessage);
+        if (json.data.agent_name) setAgentJoined(true);
         setLiveToken(token);
         setLiveStep("live");
       } catch {
@@ -287,6 +303,7 @@ export function Chatbot() {
         const json = await res.json();
         if (stop || !res.ok || !json.success) return;
         (json.data.messages as ChatPayload[]).forEach(showServerMessage);
+        if (json.data.agent_name) setAgentJoined(true);
         if (json.data.status === "closed") endLive(false);
       } catch {
         /* try again on the next tick */
@@ -333,7 +350,11 @@ export function Chatbot() {
   }
 
   async function startLive(name: string, concern: string) {
-    const data = await postJson("/api/chat/start", { name, concern });
+    const data = await postJson("/api/chat/start", {
+      name,
+      concern,
+      visitor_id: getVisitorId(),
+    });
     localStorage.setItem(TOKEN_KEY, data.token);
     seenRef.current = new Set();
     if (data.message_id) seenRef.current.add(data.message_id); // concern already shown locally
