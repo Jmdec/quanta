@@ -2,11 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, MessageSquare, Search, Send } from "lucide-react";
+import { ArrowLeft, MessageSquare, Search, Send, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { ChatAgent, ChatPayload, ConversationSummary } from "@/types/live-chat";
 
 const POLL_MS = 3000;
+const TYPING_PING_MS = 2500;
 
 type Filter = "all" | "pending" | "unread" | "closed";
 
@@ -86,9 +88,15 @@ export default function AdminLiveChatPage() {
   const [agents, setAgents] = useState<ChatAgent[]>([]);
   const [isAssigning, setIsAssigning] = useState(false);
 
+  const [deleteTarget, setDeleteTarget] = useState<ConversationSummary | null>(
+    null,
+  );
+  const [isDeleting, setIsDeleting] = useState(false);
+
   const selectedRef = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastKeyRef = useRef("");
+  const lastTypingRef = useRef(0);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
@@ -132,7 +140,7 @@ export default function AdminLiveChatPage() {
           list.map((c) => (c.id === openId ? { ...c, unread_admin: 0 } : c)),
         );
 
-        // The open chat left this user's list (e.g. it was reassigned away).
+        // The open chat left this user's list (e.g. reassigned or deleted).
         if (openId && !list.some((c) => c.id === openId)) {
           setSelectedId(null);
           setMessages([]);
@@ -187,6 +195,22 @@ export default function AdminLiveChatPage() {
     }
   }
 
+  /** Tell the customer's widget the agent is typing (throttled). */
+  function pingTyping() {
+    const id = selectedRef.current;
+    if (!id) return;
+    const conv = conversations.find((c) => c.id === id);
+    if (conv?.status !== "open") return;
+
+    const now = Date.now();
+    if (now - lastTypingRef.current < TYPING_PING_MS) return;
+    lastTypingRef.current = now;
+
+    fetch(`/api/admin/chat/conversations/${id}/typing`, {
+      method: "POST",
+    }).catch(() => {});
+  }
+
   async function sendReply() {
     const body = input.trim();
     if (!body || !selectedId || isSending) return;
@@ -201,6 +225,7 @@ export default function AdminLiveChatPage() {
         },
       );
       setInput("");
+      lastTypingRef.current = 0;
       setMessages((prev) =>
         prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
       );
@@ -222,6 +247,28 @@ export default function AdminLiveChatPage() {
       refreshRef.current();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to close");
+    }
+  }
+
+  async function deleteConversation() {
+    if (!deleteTarget) return;
+    const id = deleteTarget.id;
+    setIsDeleting(true);
+    try {
+      await api(`/api/admin/chat/conversations/${id}`, { method: "DELETE" });
+      toast.success("Chat deleted.");
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      if (selectedRef.current === id) {
+        setSelectedId(null);
+        selectedRef.current = null;
+        setMessages([]);
+      }
+      setDeleteTarget(null);
+      refreshRef.current();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to delete chat");
+    } finally {
+      setIsDeleting(false);
     }
   }
 
@@ -384,67 +431,80 @@ export default function AdminLiveChatPage() {
               const active = c.id === selectedId;
               const unread = c.unread_admin > 0;
               return (
-                <button
-                  key={c.id}
-                  onClick={() => openConversation(c.id)}
-                  className={`relative flex w-full items-start gap-3 border-b border-neutral-100 px-4 py-3.5 text-left transition hover:bg-neutral-50 ${
-                    active ? "bg-[#e3efe5]/70" : ""
-                  }`}
-                >
-                  {active && (
-                    <span className="absolute inset-y-0 left-0 w-1 bg-emerald-700" />
-                  )}
-                  <Avatar name={c.customer_name} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span
-                        className={`truncate text-sm ${
-                          unread
-                            ? "font-semibold text-neutral-900"
-                            : "font-medium text-neutral-800"
-                        }`}
-                      >
-                        {c.customer_name}
-                      </span>
-                      <span
-                        className={`shrink-0 text-xs ${
-                          unread
-                            ? "font-medium text-[#0b5a32]"
-                            : "text-neutral-400"
-                        }`}
-                      >
-                        {inboxTime(c.last_message_at)}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex items-center justify-between gap-2">
-                      <span
-                        className={`truncate text-[13px] ${
-                          unread ? "text-neutral-700" : "text-neutral-500"
-                        }`}
-                      >
-                        {c.last_message ?? "New chat"}
-                      </span>
-                      {unread ? (
-                        <span className="shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
-                          {c.unread_admin}
-                        </span>
-                      ) : c.status === "pending" ? (
-                        <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
-                          Pending
-                        </span>
-                      ) : c.status === "closed" ? (
-                        <span className="shrink-0 rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500">
-                          Closed
-                        </span>
-                      ) : null}
-                    </div>
-                    {isSuper && c.assigned_agent && (
-                      <p className="mt-0.5 truncate text-[11px] text-neutral-400">
-                        Agent: {c.assigned_agent}
-                      </p>
+                <div key={c.id} className="group relative">
+                  <button
+                    onClick={() => openConversation(c.id)}
+                    className={`relative flex w-full items-start gap-3 border-b border-neutral-100 px-4 py-3.5 text-left transition hover:bg-neutral-50 ${
+                      active ? "bg-[#e3efe5]/70" : ""
+                    }`}
+                  >
+                    {active && (
+                      <span className="absolute inset-y-0 left-0 w-1 bg-emerald-700" />
                     )}
-                  </div>
-                </button>
+                    <Avatar name={c.customer_name} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span
+                          className={`truncate text-sm ${
+                            unread
+                              ? "font-semibold text-neutral-900"
+                              : "font-medium text-neutral-800"
+                          }`}
+                        >
+                          {c.customer_name}
+                        </span>
+                        <span
+                          className={`shrink-0 text-xs ${
+                            unread
+                              ? "font-medium text-[#0b5a32]"
+                              : "text-neutral-400"
+                          } ${isSuper ? "group-hover:invisible" : ""}`}
+                        >
+                          {inboxTime(c.last_message_at)}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-2">
+                        <span
+                          className={`truncate text-[13px] ${
+                            unread ? "text-neutral-700" : "text-neutral-500"
+                          }`}
+                        >
+                          {c.last_message ?? "New chat"}
+                        </span>
+                        {unread ? (
+                          <span className="shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                            {c.unread_admin}
+                          </span>
+                        ) : c.status === "pending" ? (
+                          <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                            Pending
+                          </span>
+                        ) : c.status === "closed" ? (
+                          <span className="shrink-0 rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500">
+                            Closed
+                          </span>
+                        ) : null}
+                      </div>
+                      {isSuper && c.assigned_agent && (
+                        <p className="mt-0.5 truncate text-[11px] text-neutral-400">
+                          Agent: {c.assigned_agent}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+
+                  {/* Delete (superadmin): appears on hover, in place of the time */}
+                  {isSuper && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(c)}
+                      aria-label={`Delete chat with ${c.customer_name}`}
+                      className="absolute right-3 top-2.5 hidden h-7 w-7 items-center justify-center rounded-md bg-white text-neutral-500 shadow-sm ring-1 ring-neutral-200 hover:bg-red-50 hover:text-red-600 group-hover:flex"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -544,6 +604,16 @@ export default function AdminLiveChatPage() {
                     Close chat
                   </button>
                 )}
+
+                {isSuper && (
+                  <button
+                    onClick={() => setDeleteTarget(selected)}
+                    className="flex items-center gap-1.5 rounded-lg border border-red-200 px-3.5 py-2 text-sm font-medium text-red-600 transition hover:bg-red-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Delete
+                  </button>
+                )}
               </header>
 
               <div
@@ -611,7 +681,10 @@ export default function AdminLiveChatPage() {
                 <div className="flex items-end gap-2 border-t border-neutral-200 bg-white p-3">
                   <textarea
                     value={input}
-                    onChange={(e) => setInput(e.target.value)}
+                    onChange={(e) => {
+                      setInput(e.target.value);
+                      if (e.target.value) pingTyping();
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
@@ -637,6 +710,15 @@ export default function AdminLiveChatPage() {
           )}
         </section>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={`Delete chat with ${deleteTarget?.customer_name}?`}
+        description="This permanently deletes the conversation and all its messages. This action cannot be undone."
+        isLoading={isDeleting}
+        onConfirm={deleteConversation}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

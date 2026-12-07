@@ -8,3 +8,10 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
   const { id } = await params;
   return proxy(`/api/admin/chat/conversations/${id}`, { auth: true });
 }
+export async function DELETE(_req: NextRequest, { params }: Ctx) {
+  const { id } = await params;
+  return proxy(`/api/admin/chat/conversations/${id}`, {
+    method: "DELETE",
+    auth: true,
+  });
+}
