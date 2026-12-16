@@ -1,11 +1,16 @@
 import Image from "next/image";
-import { vision, mission } from "./content";
 import { Wrap } from "./ui";
 
-export function MissionVision() {
+export function MissionVision({
+  vision,
+  mission,
+}: {
+  vision: string;
+  mission: string;
+}) {
   return (
     <section className="relative isolate overflow-hidden bg-[#00683a] py-20 text-white">
-      {/* Q background image: kasing-taas ng section, naka-right, buo ang Q. Ang fade ay nasa image mismo. */}
+      {/* Default Q background: hindi dynamic */}
       <div
         aria-hidden
         className="pointer-events-none absolute right-0 top-0 -z-10 aspect-[2576/978] h-full opacity-60 md:opacity-100"

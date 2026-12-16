@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { values } from "./content";
 import { Wrap, SectionHead } from "./ui";
+import type { AboutData } from "@/lib/about";
 
 // Fixed-size stage (px) measured from the reference design.
 const STAGE_W = 920;
@@ -11,10 +11,6 @@ const CX = 460; // ring center
 const CY = 298;
 const RINGS = [180, 120, 63]; // outer -> inner ring radii (px)
 
-// Pin centers (px, inside the stage) and where each label sits.
-//  above  -> label sits above the pin, centered
-//  right  -> label sits below the pin, left edge lined up with the pin
-//  left   -> label sits below the pin, right edge lined up with the pin
 type Place = { x: number; y: number; side: "above" | "right" | "left" };
 const PLACES: Place[] = [
   { x: 460, y: 67, side: "above" }, // 01
@@ -26,34 +22,20 @@ const PLACES: Place[] = [
   { x: 217, y: 101, side: "left" }, // 07
 ];
 
-// Hover descriptions, keyed by value name (must match the names in ./content).
-const DESCRIPTIONS: Record<string, string> = {
-  "Passion for Excellence":
-    "We continuously improve our processes, embrace innovation, and strive to deliver quality in everything we do.",
-  Integrity:
-    "We uphold honesty, transparency, and accountability, ensuring that we do what is right in every decision and action.",
-  "Care for Others":
-    "We treat everyone with respect and compassion, fostering a safe, supportive, and inclusive environment for all.",
-  Teamwork:
-    "We collaborate, share ideas, and support one another, combining our strengths to achieve common goals and greater results.",
-  "Customer Focus":
-    "We understand our customers' needs and deliver reliable products, consistent quality, and responsive service that build lasting trust.",
-  "Love for Mother Earth":
-    "We promote responsible resource use, reduce waste, and adopt sustainable practices to help protect the environment for future generations.",
-  Resourcefulness:
-    "We think creatively, adapt to challenges, and maximize available resources to develop practical, efficient, and innovative solutions.",
-};
-
 const PIN = 28; // pin diameter (px)
 const TIP_W = 260; // tooltip width (px)
 
-export function CoreValues() {
+export function CoreValues({
+  values,
+  descriptions,
+}: Pick<AboutData, "values" | "descriptions">) {
   const reduce = useReducedMotion();
   const [active, setActive] = useState<number | null>(null);
 
+  // Pitong pin lang ang kasya sa diagram
+  const items = values.slice(0, PLACES.length);
+
   const tooltipStyle = (p: Place): React.CSSProperties => {
-    // Keep the card clear of the label the pointer is on.
-    // "above" labels sit over the pin, so lift the card above the label too.
     const top = p.side === "above" ? p.y - 23 - 56 : p.y - 22;
     return {
       left: p.x,
@@ -97,7 +79,7 @@ export function CoreValues() {
                 strokeWidth="1.5"
               />
             ))}
-            {values.map((_, i) => (
+            {items.map((_, i) => (
               <motion.line
                 key={i}
                 x1={CX}
@@ -114,20 +96,20 @@ export function CoreValues() {
             ))}
           </svg>
 
-          {/* center hub (covers the inner end of the spokes) */}
+          {/* center hub */}
           <div
             className="absolute flex h-24 w-24 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full bg-[#e8e8e0] ring-1 ring-[#b8a04a]/60"
             style={{ left: CX, top: CY }}
           >
             <span className="text-4xl font-bold leading-none text-[var(--green-deep)]">
-              07
+              {String(items.length).padStart(2, "0")}
             </span>
             <span className="mt-1 text-[11px] tracking-widest text-[var(--ink)]/60">
               VALUES
             </span>
           </div>
 
-          {values.map(([n, c], i) => {
+          {items.map(([n, c], i) => {
             const p = PLACES[i];
             const isActive = active === i;
             const label: React.CSSProperties =
@@ -159,7 +141,7 @@ export function CoreValues() {
             };
 
             return (
-              <div key={n}>
+              <div key={`${n}-${i}`}>
                 <span
                   tabIndex={0}
                   aria-describedby={isActive ? `value-tip-${i}` : undefined}
@@ -191,7 +173,7 @@ export function CoreValues() {
 
           {/* hover description card */}
           <AnimatePresence>
-            {active !== null && (
+            {active !== null && items[active] && (
               <motion.div
                 key={active}
                 id={`value-tip-${active}`}
@@ -204,20 +186,20 @@ export function CoreValues() {
                 style={tooltipStyle(PLACES[active])}
               >
                 <h4 className="text-sm font-bold text-[var(--green-deep)]">
-                  {values[active][0]}
+                  {items[active][0]}
                 </h4>
                 <p className="mt-1 text-xs leading-5 text-[var(--ink)]/75">
-                  {DESCRIPTIONS[values[active][0]]}
+                  {descriptions[items[active][0]]}
                 </p>
               </motion.div>
             )}
           </AnimatePresence>
         </div>
 
-        {/* below lg: simple grid (no hover on touch, so descriptions are shown) */}
+        {/* below lg: simple grid */}
         <ol className="mt-12 grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:hidden">
-          {values.map(([n, c], i) => (
-            <li key={n} className="text-center">
+          {items.map(([n, c], i) => (
+            <li key={`${n}-${i}`} className="text-center">
               <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-[var(--green)] text-sm font-bold text-[var(--green-deep)]">
                 {String(i + 1).padStart(2, "0")}
               </span>
@@ -226,7 +208,7 @@ export function CoreValues() {
               </h3>
               <p className="mt-1 text-xs italic text-[var(--ink)]/55">{c}</p>
               <p className="mt-2 text-xs leading-5 text-[var(--ink)]/75">
-                {DESCRIPTIONS[n]}
+                {descriptions[n]}
               </p>
             </li>
           ))}

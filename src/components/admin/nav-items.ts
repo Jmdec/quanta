@@ -9,6 +9,7 @@ import {
   MessagesSquare,
   Quote,
   ShieldCheck,
+  Info, // NEW
   type LucideIcon,
 } from "lucide-react";
 
@@ -62,6 +63,13 @@ export const navItems: NavItem[] = [
     href: "/admin/brand",
     icon: Package,
     permission: "brand.view",
+  },
+  // About page content (hero, history, values, locations, centers)
+  {
+    label: "About Us",
+    href: "/admin/about",
+    icon: Info,
+    permission: "about.view",
   },
   // { label: "Institutional-products", href: "/admin/institutional-products", icon: Package, permission: "institutional-products.view" },
   {

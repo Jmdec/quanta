@@ -1,13 +1,13 @@
 import Image from "next/image";
 import { greenBg } from "./ui";
+import type { AboutData } from "@/lib/about";
 
-export function Hero() {
+export function Hero({ hero }: { hero: AboutData["hero"] }) {
   return (
     <section
       className={`relative overflow-hidden ${greenBg} pt-40 pb-10 text-white`}
     >
-      {/* Image 1: background art. `unoptimized` serves the original PNG
-          (no WebP/AVIF recompression), same as the Hero and Our Story. */}
+      {/* Default background art: hindi dynamic */}
       <Image
         src="/images/MAIN-BANNER-2.png"
         alt=""
@@ -23,14 +23,17 @@ export function Hero() {
           <p className="text-[11px] font-bold uppercase tracking-[0.25em]">
             About us
           </p>
+
+          {/* DYNAMIC: headline */}
           <h1 className="mt-5 text-5xl font-bold leading-[1.02] tracking-tight sm:text-6xl">
-            A closer look at the people, purpose, and progress behind Quanta.
+            {hero.title}
           </h1>
+
+          {/* DYNAMIC: intro text */}
           <p className="mt-6 max-w-md text-base leading-8 text-white/85">
-            We&apos;re committed to delivering quality products and exceptional
-            service that stand out — trusted by customers, partners, and
-            communities alike.
+            {hero.copy}
           </p>
+
           <a
             href="#history"
             className="mt-8 inline-flex rounded-full border border-white/25 bg-white/10 px-5 py-3 text-sm font-bold transition hover:bg-white/20"
@@ -39,12 +42,12 @@ export function Hero() {
           </a>
         </div>
 
-        {/* Image 2: photo inside the card */}
+        {/* DYNAMIC: photo inside the card */}
         <div className="rounded-3xl border border-white/20 bg-white/5 p-4 sm:p-5">
           <div className="relative aspect-[1.45] overflow-hidden rounded-2xl">
             <Image
-              src="/images/our-group/OPS-4.png"
-              alt="Quanta Paper technicians operating a converting line"
+              src={hero.image}
+              alt={hero.imageAlt}
               fill
               priority
               sizes="(min-width: 1024px) 700px, 100vw"

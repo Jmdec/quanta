@@ -1,18 +1,14 @@
 import Image from "next/image";
-import { places, landline, mobile } from "./content";
 import { Wrap, SectionHead, Eyebrow, card } from "./ui";
+import type { AboutData } from "@/lib/about";
 
-const contacts = [
-  { label: "Consumer Sales", email: "salesadmin@quantapaper.com" },
-  {
-    label: "Institutional Sales",
-    email: "quanta.institutionals@quantapaper.com",
-  },
-  { label: "Credit & Collection", email: "cnc@quantapaper.com" },
-  { label: "Human Resources", email: "human.resources@quantapaper.com" },
-];
-
-export function Locations() {
+export function Locations({
+  places,
+  landline,
+  mobile,
+  contacts,
+  email,
+}: Pick<AboutData, "places" | "landline" | "mobile" | "contacts" | "email">) {
   return (
     <section className="bg-white py-24">
       <Wrap>
@@ -27,9 +23,9 @@ export function Locations() {
               <Eyebrow>Main locations</Eyebrow>
             </div>
             <div className="grid gap-4 p-7 sm:grid-cols-2">
-              {places.map((p) => (
+              {places.map((p, i) => (
                 <div
-                  key={p.tag}
+                  key={`${p.tag}-${i}`}
                   className="rounded-xl border border-[var(--green)]/10 bg-[var(--paper)]/50 p-5"
                 >
                   <Eyebrow className="!text-[10px]">{p.tag}</Eyebrow>
@@ -43,16 +39,18 @@ export function Locations() {
                       </span>
                     ))}
                   </p>
-                  <p className="mt-1 text-xs italic text-[var(--ink)]/60">
-                    {p.note}
-                  </p>
+                  {p.note && (
+                    <p className="mt-1 text-xs italic text-[var(--ink)]/60">
+                      {p.note}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
           </div>
 
           <div className="relative isolate overflow-hidden rounded-2xl bg-[#00683a] p-7 text-white">
-            {/* Q background: sakop ang buong card, may fade sa kaliwa lang */}
+            {/* Default Q background: hindi dynamic */}
             <div
               aria-hidden
               className="pointer-events-none absolute inset-0 -z-10 opacity-50"
@@ -77,15 +75,17 @@ export function Locations() {
               Customer service & order processing
             </h3>
             <div className="mt-6 grid grid-cols-2 gap-6 text-[13px] leading-8">
-              {[
-                ["Landline", landline],
-                ["Mobile / Fax", mobile],
-              ].map(([h, rows]) => (
-                <div key={h as string}>
+              {(
+                [
+                  ["Landline", landline],
+                  ["Mobile / Fax", mobile],
+                ] as [string, string[]][]
+              ).map(([h, rows]) => (
+                <div key={h}>
                   <h4 className="text-[11px] font-bold uppercase tracking-[0.15em]">
-                    {h as string}
+                    {h}
                   </h4>
-                  {(rows as string[]).map((r) => (
+                  {rows.map((r) => (
                     <p key={r}>{r}</p>
                   ))}
                 </div>
@@ -96,10 +96,10 @@ export function Locations() {
                 Email
               </span>
               <a
-                href="mailto:wecare@quantapaper.com"
+                href={`mailto:${email}`}
                 className="underline underline-offset-4"
               >
-                wecare@quantapaper.com
+                {email}
               </a>
             </div>
 
@@ -109,9 +109,9 @@ export function Locations() {
                 Contact
               </h3>
               <div className="mt-5 grid gap-y-4">
-                {contacts.map((c) => (
+                {contacts.map((c, i) => (
                   <div
-                    key={c.label}
+                    key={`${c.label}-${i}`}
                     className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6"
                   >
                     <h4 className="text-sm font-bold">{c.label}</h4>

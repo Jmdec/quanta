@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Roboto } from "next/font/google";
+import { getAbout } from "@/lib/about";
 import { Hero } from "@/components/about/Hero";
 // import { SectionNav } from "@/components/about/SectionNav";
 import { OurHistory } from "@/components/about/OurHistory";
@@ -21,7 +22,12 @@ export const metadata: Metadata = {
     "Established in 2003, Quanta Paper Corporation is built on quality, sustainability, and care for the Filipino household.",
 };
 
-export default function AboutPage() {
+// Bagong data mula sa admin pagkalipas ng max 30 seconds
+export const revalidate = 30;
+
+export default async function AboutPage() {
+  const a = await getAbout();
+
   return (
     <main
       className={`${body.variable} font-[var(--font-body)] text-[var(--ink)] [scroll-behavior:smooth]`}
@@ -34,13 +40,19 @@ export default function AboutPage() {
         } as React.CSSProperties
       }
     >
-      <Hero />
+      <Hero hero={a.hero} />
       {/* <SectionNav /> */}
-      <OurHistory />
-      <MissionVision />
-      <CoreValues />
-      <Locations />
-      <DistributionCenters />
+      <OurHistory milestones={a.milestones} specs={a.specs} />
+      <MissionVision vision={a.vision} mission={a.mission} />
+      <CoreValues values={a.values} descriptions={a.descriptions} />
+      <Locations
+        places={a.places}
+        landline={a.landline}
+        mobile={a.mobile}
+        contacts={a.contacts}
+        email={a.email}
+      />
+      <DistributionCenters centers={a.centers} pins={a.pins} />
       <ClosingCta />
     </main>
   );
