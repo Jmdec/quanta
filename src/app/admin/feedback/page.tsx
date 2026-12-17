@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import {
   Eye,
   EyeOff,
+  FileSpreadsheet,
+  FileText,
   ImagePlus,
   Pencil,
   Plus,
@@ -21,6 +23,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  exportFeedbacksToExcel,
+  exportFeedbacksToPdf,
+} from "@/lib/export-feedbacks";
 import { ApiListResponse, ApiResponse, Feedback } from "@/types/feedback";
 
 const PAGE_SIZE = 10;
@@ -52,6 +58,7 @@ export default function AdminFeedbacksPage() {
   const [editing, setEditing] = useState<Feedback | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Feedback | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [exporting, setExporting] = useState<"excel" | "pdf" | null>(null);
 
   // Used by event handlers (save / delete) to refresh the list.
   async function loadFeedbacks() {
@@ -118,6 +125,32 @@ export default function AdminFeedbacksPage() {
       return matchesStatus && matchesSearch;
     });
   }, [items, statusFilter, search]);
+
+  // Exports whatever the table is currently showing (status filter + search),
+  // not just the visible page of 10.
+  async function handleExport(type: "excel" | "pdf") {
+    if (filtered.length === 0) {
+      toast.error("There is no feedback to export.");
+      return;
+    }
+    setExporting(type);
+    try {
+      if (type === "excel") {
+        await exportFeedbacksToExcel(filtered);
+      } else {
+        await exportFeedbacksToPdf(filtered);
+      }
+      toast.success(`Exported ${filtered.length} feedback.`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Export failed. Please try again.");
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  const exportDisabled =
+    isLoading || filtered.length === 0 || exporting !== null;
 
   function openCreate() {
     setEditing(null);
@@ -249,14 +282,34 @@ export default function AdminFeedbacksPage() {
               section.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#00683a] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#04472a]"
-          >
-            <Plus className="h-4 w-4" />
-            Add feedback
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => handleExport("excel")}
+              disabled={exportDisabled}
+              className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus:ring-1 focus:ring-gray-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-4 w-4 text-green-600" />
+              {exporting === "excel" ? "Exporting…" : "Export Excel"}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExport("pdf")}
+              disabled={exportDisabled}
+              className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus:ring-1 focus:ring-gray-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <FileText className="h-4 w-4 text-red-600" />
+              {exporting === "pdf" ? "Exporting…" : "Export PDF"}
+            </button>
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#00683a] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#04472a]"
+            >
+              <Plus className="h-4 w-4" />
+              Add feedback
+            </button>
+          </div>
         </div>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -432,7 +485,7 @@ function FeedbackFormDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+      <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto bg-white text-gray-900 [&>button]:text-gray-500">
         <DialogHeader>
           <DialogTitle>{isEdit ? "Edit feedback" : "Add feedback"}</DialogTitle>
         </DialogHeader>

@@ -3,9 +3,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Eye, MapPin, Search } from "lucide-react";
+import { Eye, FileSpreadsheet, FileText, MapPin, Search } from "lucide-react";
 import { DataTable, Column } from "@/components/admin/data-table";
 import { JobApplicationDialog } from "@/components/admin/job-application-dialog";
+import {
+  exportApplicationsToExcel,
+  exportApplicationsToPdf,
+} from "@/lib/export-applications";
 import {
   APPLICATION_STATUSES,
   STATUS_STYLES,
@@ -58,6 +62,7 @@ export default function AdminJobApplicationsPage() {
     "All",
   );
   const [selected, setSelected] = useState<JobApplication | null>(null);
+  const [exporting, setExporting] = useState<"excel" | "pdf" | null>(null);
 
   useEffect(() => {
     let ignore = false;
@@ -97,6 +102,31 @@ export default function AdminJobApplicationsPage() {
     }
     return c;
   }, [applications]);
+
+  // Exports whatever the table is currently showing (status filter + search),
+  // not just the visible page of 10.
+  async function handleExport(type: "excel" | "pdf") {
+    if (filtered.length === 0) {
+      toast.error("There are no applications to export.");
+      return;
+    }
+    setExporting(type);
+    try {
+      if (type === "excel") {
+        await exportApplicationsToExcel(filtered);
+      } else {
+        await exportApplicationsToPdf(filtered);
+      }
+      toast.success(
+        `Exported ${filtered.length} application${filtered.length === 1 ? "" : "s"}.`,
+      );
+    } catch (err) {
+      console.error(err);
+      toast.error("Export failed. Please try again.");
+    } finally {
+      setExporting(null);
+    }
+  }
 
   const columns: Column<JobApplication>[] = [
     {
@@ -142,16 +172,42 @@ export default function AdminJobApplicationsPage() {
     },
   ];
 
+  const exportDisabled =
+    isLoading || filtered.length === 0 || exporting !== null;
+
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-8 sm:px-6 lg:px-8">
       <div className="w-full">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">
-            Job Applications
-          </h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Applications submitted through the public careers page.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold text-gray-900">
+              Job Applications
+            </h1>
+            <p className="mt-1 text-sm text-gray-500">
+              Applications submitted through the public careers page.
+            </p>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => handleExport("excel")}
+              disabled={exportDisabled}
+              className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus:ring-1 focus:ring-gray-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-4 w-4 text-green-600" />
+              {exporting === "excel" ? "Exporting…" : "Export Excel"}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExport("pdf")}
+              disabled={exportDisabled}
+              className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus:ring-1 focus:ring-gray-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <FileText className="h-4 w-4 text-red-600" />
+              {exporting === "pdf" ? "Exporting…" : "Export PDF"}
+            </button>
+          </div>
         </div>
 
         <div className="mt-6 flex flex-wrap gap-2">

@@ -9,7 +9,8 @@ import {
   MessagesSquare,
   Quote,
   ShieldCheck,
-  Info, // NEW
+  Info,
+  ScrollText, // NEW
   type LucideIcon,
 } from "lucide-react";
 
@@ -111,6 +112,14 @@ export const navItems: NavItem[] = [
     href: "/admin/users",
     icon: ShieldCheck,
     permission: "users.view",
+  },
+  // NEW — who did what (create / edit / delete) on every admin page
+  // (superadmin only by default)
+  {
+    label: "Audit Logs",
+    href: "/admin/audit-logs",
+    icon: ScrollText,
+    permission: "audit-logs.view",
   },
 ];
 
