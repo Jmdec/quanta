@@ -1,4 +1,3 @@
-// File: app/admin/audit-logs/page.tsx
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -510,18 +509,6 @@ function DetailSheet({
                     <dd className="capitalize text-forest">{log.user_role}</dd>
                   </>
                 )}
-                <dt className="text-forest/50">Record ID</dt>
-                <dd className="text-forest">{log.auditable_id ?? "—"}</dd>
-                <dt className="text-forest/50">IP address</dt>
-                <dd className="text-forest">{log.ip_address ?? "—"}</dd>
-                <dt className="text-forest/50">Request</dt>
-                <dd className="break-all text-forest">
-                  {log.method} {log.url}
-                </dd>
-                <dt className="text-forest/50">Device</dt>
-                <dd className="break-words text-forest/80">
-                  {log.user_agent ?? "—"}
-                </dd>
               </dl>
 
               {log.description && (
