@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, X } from "lucide-react";
+import { Check, ImagePlus, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ApiNews } from "@/types/news";
 import { getImageUrl } from "@/lib/image-url";
@@ -16,8 +16,8 @@ export type NewsFormValues = {
   content: string;
   is_featured: boolean;
   cover: File | null;
-  files: File[]; // gallery images (multi upload)
-  removeIds: number[]; // existing gallery images to delete (edit only)
+  files: File[]; // all NEW photos (in the story + at the end), uploaded in chunks
+  removeIds: number[]; // existing photos to delete (edit only)
 };
 
 export type UploadProgress = {
@@ -49,6 +49,95 @@ const input =
 const fileInput =
   "block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-2 file:text-sm file:font-medium hover:file:bg-gray-200";
 
+const ACCEPT = "image/jpeg,image/png,image/webp";
+
+/* ------------------------------------------------------------------ */
+/* Story model                                                         */
+/* ------------------------------------------------------------------ */
+/*
+ * The story is saved as plain text (same as before):
+ *   blank line    -> new paragraph
+ *   "## Text"     -> big heading
+ *   "> Text"      -> highlighted quote
+ *   "[[photo:N]]" -> the Nth photo of the article, shown right here
+ *
+ * The form builds this text for you. Nobody has to type the codes.
+ * Photos that are not placed under a paragraph show in the photo gallery
+ * at the bottom of the story page.
+ */
+
+type ImageRow = ApiNews["images"][number];
+
+type Ref = { type: "existing"; id: number } | { type: "new"; key: string };
+type PoolFile = { key: string; file: File; url: string };
+type TextKind = "p" | "h2" | "quote";
+type Part = { id: string; kind: TextKind; text: string; refs: Ref[] };
+
+let uidCounter = 0;
+const uid = () => `p${++uidCounter}`;
+
+const sameRef = (a: Ref, b: Ref) =>
+  a.type === "existing"
+    ? b.type === "existing" && a.id === b.id
+    : b.type === "new" && a.key === b.key;
+
+const refKey = (r: Ref) => (r.type === "new" ? `n-${r.key}` : `e-${r.id}`);
+
+function parseParts(content: string, images: ImageRow[]): Part[] {
+  const chunks = content
+    .replace(/\r\n/g, "\n")
+    .split(/\n{2,}/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const parts: Part[] = [];
+  const used = new Set<number>();
+
+  for (const c of chunks) {
+    const m = c.match(/^\[\[photo:(\d+)\]\]$/);
+    if (m) {
+      const img = images[Number(m[1]) - 1];
+      if (!img || used.has(img.id)) continue;
+      used.add(img.id);
+      const ref: Ref = { type: "existing", id: img.id };
+      const last = parts[parts.length - 1];
+      if (last) last.refs.push(ref);
+      else parts.push({ id: uid(), kind: "p", text: "", refs: [ref] });
+      continue;
+    }
+    if (c.startsWith("## ")) {
+      parts.push({ id: uid(), kind: "h2", text: c.slice(3), refs: [] });
+    } else if (c.startsWith("> ")) {
+      parts.push({ id: uid(), kind: "quote", text: c.slice(2), refs: [] });
+    } else {
+      parts.push({ id: uid(), kind: "p", text: c, refs: [] });
+    }
+  }
+  return parts;
+}
+
+function serializeParts(
+  parts: Part[],
+  numberOf: (r: Ref) => number | null,
+): string {
+  const out: string[] = [];
+  for (const p of parts) {
+    const t = p.text.trim();
+    if (t) {
+      out.push(p.kind === "h2" ? `## ${t}` : p.kind === "quote" ? `> ${t}` : t);
+    }
+    for (const r of p.refs) {
+      const n = numberOf(r);
+      if (n) out.push(`[[photo:${n}]]`);
+    }
+  }
+  return out.join("\n\n");
+}
+
+/* ------------------------------------------------------------------ */
+/* Form                                                                */
+/* ------------------------------------------------------------------ */
+
 function FormBody({
   initialData,
   categories,
@@ -64,13 +153,27 @@ function FormBody({
       new Date().toISOString().slice(0, 10),
   );
   const [excerpt, setExcerpt] = useState(initialData?.excerpt ?? "");
-  const [content, setContent] = useState(initialData?.content ?? "");
   const [isFeatured, setIsFeatured] = useState(
     Boolean(initialData?.is_featured),
   );
   const [cover, setCover] = useState<File | null>(null);
-  const [files, setFiles] = useState<File[]>([]);
   const [removeIds, setRemoveIds] = useState<number[]>([]);
+
+  // The story: a list of parts. Each part has its text and the photos shown
+  // right under it.
+  const [parts, setParts] = useState<Part[]>(() => {
+    const parsed = parseParts(
+      initialData?.content ?? "",
+      initialData?.images ?? [],
+    );
+    return parsed.length
+      ? parsed
+      : [{ id: uid(), kind: "p", text: "", refs: [] }];
+  });
+
+  // Every NEW photo lives here, wherever it is shown. All of them are
+  // uploaded with the same chunk upload.
+  const [pool, setPool] = useState<PoolFile[]>([]);
 
   // Preview ng bagong piniling cover.
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
@@ -84,9 +187,15 @@ function FormBody({
     setCoverPreview(url);
   }
 
+  const poolRef = useRef<PoolFile[]>([]);
+  useEffect(() => {
+    poolRef.current = pool;
+  }, [pool]);
+
   useEffect(() => {
     return () => {
       if (coverPreviewRef.current) URL.revokeObjectURL(coverPreviewRef.current);
+      poolRef.current.forEach((p) => URL.revokeObjectURL(p.url));
     };
   }, []);
 
@@ -97,15 +206,139 @@ function FormBody({
 
   const canSubmit = title.trim() && category.trim() && !isSubmitting;
 
-  function toggleRemove(id: number) {
-    setRemoveIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+  /* ---------- photos ---------- */
+
+  const keptExisting = (initialData?.images ?? []).filter(
+    (i) => !removeIds.includes(i.id),
+  );
+
+  // Photo number after saving: kept saved photos first, then new photos in
+  // the order they are uploaded. This matches how the server stores them.
+  function numberOf(r: Ref): number | null {
+    if (r.type === "existing") {
+      const i = keptExisting.findIndex((x) => x.id === r.id);
+      return i < 0 ? null : i + 1;
+    }
+    const i = pool.findIndex((p) => p.key === r.key);
+    return i < 0 ? null : keptExisting.length + i + 1;
+  }
+
+  function urlOf(r: Ref): string | null {
+    if (r.type === "new") return pool.find((p) => p.key === r.key)?.url ?? null;
+    const img = initialData?.images.find((i) => i.id === r.id);
+    return img ? getImageUrl(img.image) : null;
+  }
+
+  // Validates, previews and adds files. Returns the added items.
+  function addFiles(picked: File[]): PoolFile[] {
+    const valid = picked.filter(isAllowedImage);
+    const rejected = picked.filter((f) => !isAllowedImage(f));
+    if (rejected.length > 0) {
+      toast.error(`Only ${ALLOWED_LABEL} photos are allowed`, {
+        description: `Skipped: ${rejected.map((f) => f.name).join(", ")}`,
+      });
+    }
+    const items = valid.map((file) => ({
+      key: uid(),
+      file,
+      url: URL.createObjectURL(file),
+    }));
+    if (items.length > 0) setPool((p) => [...p, ...items]);
+    return items;
+  }
+
+  function addPhotosToPart(partId: string, picked: File[]) {
+    const items = addFiles(picked);
+    if (items.length === 0) return;
+    const refs = items.map((p): Ref => ({ type: "new", key: p.key }));
+    setParts((ps) =>
+      ps.map((p) =>
+        p.id === partId ? { ...p, refs: [...p.refs, ...refs] } : p,
+      ),
     );
+  }
+
+  // Photos added at the end are simply not placed under any paragraph.
+  function addPhotosAtEnd(picked: File[]) {
+    addFiles(picked);
+  }
+
+  // Removes a photo completely. Saved photos are only deleted from the
+  // server when the article is saved.
+  function deletePhoto(ref: Ref) {
+    if (ref.type === "existing") {
+      setRemoveIds((prev) =>
+        prev.includes(ref.id) ? prev : [...prev, ref.id],
+      );
+    } else {
+      const item = pool.find((p) => p.key === ref.key);
+      if (item) URL.revokeObjectURL(item.url);
+      setPool((p) => p.filter((x) => x.key !== ref.key));
+    }
+    setParts((ps) =>
+      ps.map((p) => ({ ...p, refs: p.refs.filter((r) => !sameRef(r, ref)) })),
+    );
+  }
+
+  // Photos not placed under a paragraph -> shown in the gallery at the end.
+  const placed = new Set<string>();
+  parts.forEach((p) => p.refs.forEach((r) => placed.add(refKey(r))));
+  const endRefs: Ref[] = [
+    ...keptExisting
+      .map((i): Ref => ({ type: "existing", id: i.id }))
+      .filter((r) => !placed.has(refKey(r))),
+    ...pool
+      .map((p): Ref => ({ type: "new", key: p.key }))
+      .filter((r) => !placed.has(refKey(r))),
+  ];
+
+  /* ---------- story parts ---------- */
+
+  function addPartBelow(index: number) {
+    setParts((ps) => [
+      ...ps.slice(0, index + 1),
+      { id: uid(), kind: "p", text: "", refs: [] },
+      ...ps.slice(index + 1),
+    ]);
+  }
+
+  function movePart(id: string, dir: -1 | 1) {
+    setParts((ps) => {
+      const i = ps.findIndex((p) => p.id === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= ps.length) return ps;
+      const copy = [...ps];
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+      return copy;
+    });
+  }
+
+  function deletePart(part: Part) {
+    if (
+      (part.text.trim() || part.refs.length > 0) &&
+      !window.confirm(
+        part.refs.length > 0
+          ? "Delete this part? Its photos will move to “Photos at the end”."
+          : "Delete this part?",
+      )
+    ) {
+      return;
+    }
+    setParts((ps) => {
+      const next = ps.filter((p) => p.id !== part.id);
+      return next.length
+        ? next
+        : [{ id: uid(), kind: "p", text: "", refs: [] }];
+    });
+  }
+
+  function patchPart(id: string, patch: Partial<Pick<Part, "text" | "kind">>) {
+    setParts((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="relative flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
+      <div className="relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
           <h2 className="text-lg font-semibold text-gray-900">
             {initialData ? "Edit article" : "New article"}
@@ -121,100 +354,92 @@ function FormBody({
           </button>
         </div>
 
-        <div className="space-y-4 overflow-y-auto px-6 py-5">
-          <Field
-            label="Title"
-            hint="The page URL (slug) is generated from this automatically."
-          >
-            <input
-              className={input}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </Field>
-
-          <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-6 overflow-y-auto px-6 py-5">
+          {/* ---------- 1. Basic info ---------- */}
+          <Section step={1} title="Basic info">
             <Field
-              label="Category"
-              hint="Type any category, or pick an existing one."
+              label="Title"
+              hint="The page URL (slug) is generated from this automatically."
             >
               <input
                 className={input}
-                list="news-categories"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                placeholder="e.g. Company Milestone"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
               />
-              <datalist id="news-categories">
-                {categories.map((c) => (
-                  <option key={c} value={c} />
-                ))}
-              </datalist>
             </Field>
-            <Field label="Date">
-              <input
-                type="date"
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Category"
+                hint="Type any category, or pick an existing one."
+              >
+                <input
+                  className={input}
+                  list="news-categories"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  placeholder="e.g. Company Milestone"
+                />
+                <datalist id="news-categories">
+                  {categories.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              </Field>
+              <Field label="Date">
+                <input
+                  type="date"
+                  className={input}
+                  value={publishedAt}
+                  onChange={(e) => setPublishedAt(e.target.value)}
+                />
+              </Field>
+            </div>
+
+            <Field
+              label="Short summary"
+              hint="Shown on cards and under the article title."
+            >
+              <textarea
+                rows={2}
+                maxLength={500}
                 className={input}
-                value={publishedAt}
-                onChange={(e) => setPublishedAt(e.target.value)}
+                value={excerpt}
+                onChange={(e) => setExcerpt(e.target.value)}
               />
             </Field>
-          </div>
 
-          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-3">
-            <input
-              type="checkbox"
-              checked={isFeatured}
-              onChange={(e) => setIsFeatured(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-gray-300"
-            />
-            <span>
-              <span className="block text-sm font-medium text-gray-800">
-                Featured article
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-3">
+              <input
+                type="checkbox"
+                checked={isFeatured}
+                onChange={(e) => setIsFeatured(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-gray-300"
+              />
+              <span>
+                <span className="block text-sm font-medium text-gray-800">
+                  Featured article
+                </span>
+                <span className="block text-xs text-gray-500">
+                  Shows the “Featured” badge on the homepage newsroom.
+                </span>
               </span>
-              <span className="block text-xs text-gray-500">
-                Shows the “Featured” badge on the homepage newsroom.
-              </span>
-            </span>
-          </label>
+            </label>
+          </Section>
 
-          <Field
-            label="Short summary"
-            hint="Shown on cards and under the article title."
-          >
-            <textarea
-              rows={2}
-              maxLength={500}
-              className={input}
-              value={excerpt}
-              onChange={(e) => setExcerpt(e.target.value)}
-            />
-          </Field>
-
-          <Field
-            label="Article body"
-            hint="Blank line = new paragraph. Start a line with “## ” for a heading, or “> ” for a pull quote."
-          >
-            <textarea
-              rows={9}
-              className={input}
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-            />
-          </Field>
-
-          {/* ---------- Cover image ---------- */}
-          <Field
-            label="Cover image"
-            hint={`${ALLOWED_LABEL} only, max 25MB. ${
+          {/* ---------- 2. Cover photo ---------- */}
+          <Section
+            step={2}
+            title="Cover photo"
+            help={`The main picture of the story. ${ALLOWED_LABEL} only, up to 25MB. ${
               hasOwnCover
                 ? "Leave empty to keep the current cover."
-                : "Leave empty to use the first gallery image."
+                : "Leave empty to use the first photo you add."
             }`}
           >
             <input
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept={ACCEPT}
               onChange={(e) => {
                 const f = e.target.files?.[0] ?? null;
                 if (f && !isAllowedImage(f)) {
@@ -231,13 +456,13 @@ function FormBody({
             />
 
             {(coverPreview || currentCoverUrl) && (
-              <div className="mt-3">
+              <div>
                 <p className="mb-2 text-xs text-gray-500">
                   {coverPreview
                     ? "New cover (not saved yet)"
                     : hasOwnCover
                       ? "Current cover"
-                      : "Current cover (first gallery image)"}
+                      : "Current cover (first photo)"}
                 </p>
                 <div className="relative h-32 w-48 overflow-hidden rounded-lg ring-1 ring-black/10">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -258,97 +483,50 @@ function FormBody({
                 )}
               </div>
             )}
-          </Field>
+          </Section>
 
-          {/* ---------- Gallery images ---------- */}
-          <Field
-            label="Gallery images"
-            hint={`${ALLOWED_LABEL} only, max 25MB each. Select as many as you like. You can add more than once.`}
+          {/* ---------- 3. Story ---------- */}
+          <Section
+            step={3}
+            title="Write your story"
+            help="Type your paragraphs below. Want photos in the middle of the story? Press “Add photos” under the paragraph where they should appear."
           >
-            <input
-              type="file"
-              multiple
-              accept="image/jpeg,image/png,image/webp"
-              onChange={(e) => {
-                const picked = Array.from(e.target.files ?? []);
-                const valid = picked.filter(isAllowedImage);
-                const rejected = picked.filter((f) => !isAllowedImage(f));
+            <div className="space-y-3">
+              {parts.map((part, i) => (
+                <PartCard
+                  key={part.id}
+                  part={part}
+                  index={i}
+                  total={parts.length}
+                  urlOf={urlOf}
+                  onText={(text) => patchPart(part.id, { text })}
+                  onKind={(kind) => patchPart(part.id, { kind })}
+                  onAddPhotos={(files) => addPhotosToPart(part.id, files)}
+                  onRemovePhoto={deletePhoto}
+                  onMove={(dir) => movePart(part.id, dir)}
+                  onDelete={() => deletePart(part)}
+                  onAddBelow={() => addPartBelow(i)}
+                />
+              ))}
+            </div>
+          </Section>
 
-                if (rejected.length > 0) {
-                  toast.error(`Only ${ALLOWED_LABEL} are allowed`, {
-                    description: `Skipped: ${rejected.map((f) => f.name).join(", ")}`,
-                  });
-                }
-
-                setFiles((prev) => [...prev, ...valid]);
-                e.target.value = ""; // allow re-picking the same file
-              }}
-              className={fileInput}
+          {/* ---------- 4. Photos at the end ---------- */}
+          <Section
+            step={4}
+            title="Photos at the end (optional)"
+            help={`These show as a photo gallery at the bottom of the story. ${ALLOWED_LABEL} only, up to 25MB each.`}
+          >
+            <PhotoStrip
+              refs={endRefs}
+              urlOf={urlOf}
+              onAdd={addPhotosAtEnd}
+              onRemove={deletePhoto}
             />
-
-            {files.length > 0 && (
-              <ul className="mt-3 space-y-1">
-                {files.map((f, i) => (
-                  <li
-                    key={`${f.name}-${i}`}
-                    className="flex items-center justify-between rounded-lg bg-gray-50 px-3 py-1.5 text-xs text-gray-700"
-                  >
-                    <span className="truncate">{f.name}</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFiles((p) => p.filter((_, j) => j !== i))
-                      }
-                      className="ml-3 text-gray-400 hover:text-red-600"
-                      aria-label={`Remove ${f.name}`}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {initialData && initialData.images.length > 0 && (
-              <div className="mt-3">
-                <p className="mb-2 text-xs text-gray-500">
-                  Current gallery. Click an image to mark it for removal.
-                </p>
-                <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
-                  {initialData.images.map((img) => {
-                    const marked = removeIds.includes(img.id);
-                    const url = getImageUrl(img.image);
-                    return (
-                      <button
-                        key={img.id}
-                        type="button"
-                        onClick={() => toggleRemove(img.id)}
-                        className={`relative aspect-square overflow-hidden rounded-lg ring-2 ${
-                          marked
-                            ? "opacity-40 ring-red-500"
-                            : "ring-transparent"
-                        }`}
-                      >
-                        {url && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={url}
-                            alt=""
-                            className="h-full w-full object-cover"
-                          />
-                        )}
-                        {marked && (
-                          <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-red-700">
-                            REMOVE
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </Field>
+            <p className="text-xs text-gray-500">
+              Photos are only deleted from the website when you press Save.
+            </p>
+          </Section>
         </div>
 
         <div className="flex justify-end gap-3 border-t border-gray-200 px-6 py-4">
@@ -369,10 +547,10 @@ function FormBody({
                 category: category.trim(),
                 published_at: publishedAt,
                 excerpt: excerpt.trim(),
-                content,
+                content: serializeParts(parts, numberOf),
                 is_featured: isFeatured,
                 cover,
-                files,
+                files: pool.map((p) => p.file),
                 removeIds,
               })
             }
@@ -388,6 +566,223 @@ function FormBody({
 
         {/* Progress overlay: nasa loob ng form card */}
         {progress && <ProgressOverlay progress={progress} />}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Pieces                                                              */
+/* ------------------------------------------------------------------ */
+
+function Section({
+  step,
+  title,
+  help,
+  children,
+}: {
+  step: number;
+  title: string;
+  help?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-3">
+      <div>
+        <h3 className="flex items-center gap-2 text-base font-semibold text-gray-900">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gray-900 text-xs font-bold text-white">
+            {step}
+          </span>
+          {title}
+        </h3>
+        {help && <p className="mt-1 text-sm text-gray-500">{help}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function PhotoStrip({
+  refs,
+  urlOf,
+  onAdd,
+  onRemove,
+}: {
+  refs: Ref[];
+  urlOf: (r: Ref) => string | null;
+  onAdd: (files: File[]) => void;
+  onRemove: (r: Ref) => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {refs.map((r) => {
+        const url = urlOf(r);
+        return (
+          <div
+            key={refKey(r)}
+            className="relative h-20 w-20 overflow-hidden rounded-lg bg-white ring-1 ring-black/10"
+          >
+            {url && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={url} alt="" className="h-full w-full object-cover" />
+            )}
+            <button
+              type="button"
+              onClick={() => onRemove(r)}
+              title="Remove this photo"
+              aria-label="Remove this photo"
+              className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white hover:bg-red-600"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        );
+      })}
+
+      <button
+        type="button"
+        onClick={() => fileRef.current?.click()}
+        className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-gray-300 bg-white text-[11px] font-medium text-gray-500 hover:border-[#0b5a32] hover:text-[#0b5a32]"
+      >
+        <ImagePlus className="h-5 w-5" />
+        Add photos
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        multiple
+        accept={ACCEPT}
+        className="hidden"
+        onChange={(e) => {
+          const picked = Array.from(e.target.files ?? []);
+          e.target.value = ""; // allow re-picking the same file
+          if (picked.length > 0) onAdd(picked);
+        }}
+      />
+    </div>
+  );
+}
+
+const STYLE_LABELS: Record<TextKind, string> = {
+  p: "Normal text",
+  h2: "Big heading",
+  quote: "Highlighted quote",
+};
+
+function PartCard({
+  part,
+  index,
+  total,
+  urlOf,
+  onText,
+  onKind,
+  onAddPhotos,
+  onRemovePhoto,
+  onMove,
+  onDelete,
+  onAddBelow,
+}: {
+  part: Part;
+  index: number;
+  total: number;
+  urlOf: (r: Ref) => string | null;
+  onText: (t: string) => void;
+  onKind: (k: TextKind) => void;
+  onAddPhotos: (files: File[]) => void;
+  onRemovePhoto: (r: Ref) => void;
+  onMove: (dir: -1 | 1) => void;
+  onDelete: () => void;
+  onAddBelow: () => void;
+}) {
+  const link =
+    "rounded-md px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent";
+
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-semibold text-gray-800">
+            Part {index + 1}
+          </span>
+          <select
+            value={part.kind}
+            onChange={(e) => onKind(e.target.value as TextKind)}
+            aria-label="Text style"
+            className="rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700"
+          >
+            {(Object.keys(STYLE_LABELS) as TextKind[]).map((k) => (
+              <option key={k} value={k}>
+                {STYLE_LABELS[k]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex items-center">
+          <button
+            type="button"
+            className={link}
+            disabled={index === 0}
+            onClick={() => onMove(-1)}
+          >
+            ↑ Move up
+          </button>
+          <button
+            type="button"
+            className={link}
+            disabled={index === total - 1}
+            onClick={() => onMove(1)}
+          >
+            ↓ Move down
+          </button>
+          <button
+            type="button"
+            className={`${link} text-red-600 hover:bg-red-50`}
+            onClick={onDelete}
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+
+      <textarea
+        rows={part.kind === "h2" ? 1 : part.kind === "quote" ? 2 : 4}
+        className={`${input} ${part.kind === "h2" ? "font-semibold" : ""} ${
+          part.kind === "quote" ? "italic" : ""
+        }`}
+        value={part.text}
+        onChange={(e) => onText(e.target.value)}
+        placeholder={
+          part.kind === "h2"
+            ? "Type the heading here"
+            : part.kind === "quote"
+              ? "Type the quote here"
+              : "Type the paragraph here"
+        }
+      />
+
+      <div className="mt-3 rounded-lg bg-gray-50 p-3">
+        <p className="mb-2 text-xs font-medium text-gray-600">
+          Photos shown under this paragraph (optional)
+        </p>
+        <PhotoStrip
+          refs={part.refs}
+          urlOf={urlOf}
+          onAdd={onAddPhotos}
+          onRemove={onRemovePhoto}
+        />
+      </div>
+
+      <div className="mt-3 flex justify-end">
+        <button
+          type="button"
+          onClick={onAddBelow}
+          className="flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          Add another paragraph below
+        </button>
       </div>
     </div>
   );

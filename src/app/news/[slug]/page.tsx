@@ -1,5 +1,6 @@
 // app/news/[slug]/page.tsx
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { NewsGallery } from "@/components/news/NewsGallery";
@@ -23,12 +24,15 @@ const CONTAINER = "mx-auto max-w-6xl px-4 sm:px-6 lg:px-8";
 type Block =
   | { type: "h2"; text: string }
   | { type: "quote"; text: string }
+  | { type: "photo"; n: number }
   | { type: "p"; text: string };
 
-// Body format (plain text from the admin textarea):
+// Body format (plain text from the admin editor):
 //   blank line          -> new paragraph
 //   "## Text"           -> section heading
 //   "> Text"            -> pull quote
+//   "[[photo:N]]"       -> the Nth gallery photo, shown right here
+//                          (several in a row are shown together)
 //   short first line with no ending punctuation, followed by more lines
 //                       -> treated as a heading, rest is a paragraph
 function parseContent(content: string): Block[] {
@@ -40,6 +44,12 @@ function parseContent(content: string): Block[] {
     .filter(Boolean);
 
   for (const chunk of chunks) {
+    const photo = chunk.match(/^\[\[photo:(\d+)\]\]$/);
+    if (photo) {
+      blocks.push({ type: "photo", n: Number(photo[1]) });
+      continue;
+    }
+
     if (chunk.startsWith("## ")) {
       const [first, ...rest] = chunk.split("\n");
       blocks.push({ type: "h2", text: first.slice(3).trim() });
@@ -87,58 +97,124 @@ function Lead({ text }: { text: string }) {
   );
 }
 
-function ArticleBody({ content }: { content: string }) {
-  const blocks = parseContent(content);
-  let leadDone = false;
-
+// One or more photos placed inside the article body.
+function PhotoRow({ srcs }: { srcs: string[] }) {
+  const many = srcs.length > 1;
   return (
-    <div>
-      {blocks.map((b, i) => {
-        if (b.type === "h2") {
-          return (
-            <h2
-              key={i}
-              className="mb-3 mt-12 text-2xl font-bold tracking-tight text-[#1B3F34] sm:text-3xl"
-            >
-              {b.text}
-            </h2>
-          );
-        }
-        if (b.type === "quote") {
-          return (
-            <blockquote
-              key={i}
-              className="my-8 border-l-2 border-[#0B6E3E] bg-[#EEF4EA] px-6 py-5 text-lg italic leading-relaxed text-[#0B6E3E]"
-            >
-              {b.text}
-            </blockquote>
-          );
-        }
-        if (!leadDone) {
-          leadDone = true;
-          return (
-            <div key={i} className="mb-6">
-              <Lead text={b.text} />
-            </div>
-          );
-        }
-        return (
-          <p
-            key={i}
-            className="mb-5 whitespace-pre-line text-[15px] leading-[2] text-[#1B3F34]/75"
-          >
-            {b.text}
-          </p>
-        );
-      })}
+    <div
+      className={`my-8 grid gap-3 ${
+        many ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"
+      }`}
+    >
+      {srcs.map((src, i) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={`${src}-${i}`}
+          src={src}
+          alt=""
+          loading="lazy"
+          className={`w-full rounded-2xl object-cover shadow-sm ${
+            many && srcs.length % 2 === 1 && i === srcs.length - 1
+              ? "sm:col-span-2"
+              : ""
+          }`}
+        />
+      ))}
     </div>
   );
+}
+
+function ArticleBody({
+  content,
+  gallery,
+}: {
+  content: string;
+  gallery: string[];
+}) {
+  const blocks = parseContent(content);
+  const out: ReactNode[] = [];
+  let leadDone = false;
+
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+
+    if (b.type === "photo") {
+      // Group photos that sit next to each other.
+      const srcs: string[] = [];
+      let j = i;
+      while (j < blocks.length) {
+        const nb = blocks[j];
+        if (nb.type !== "photo") break;
+        const src = gallery[nb.n - 1];
+        if (src) srcs.push(src);
+        j++;
+      }
+      if (srcs.length > 0)
+        out.push(<PhotoRow key={`photos-${i}`} srcs={srcs} />);
+      i = j - 1;
+      continue;
+    }
+
+    if (b.type === "h2") {
+      out.push(
+        <h2
+          key={i}
+          className="mb-3 mt-12 text-2xl font-bold tracking-tight text-[#1B3F34] sm:text-3xl"
+        >
+          {b.text}
+        </h2>,
+      );
+      continue;
+    }
+
+    if (b.type === "quote") {
+      out.push(
+        <blockquote
+          key={i}
+          className="my-8 border-l-2 border-[#0B6E3E] bg-[#EEF4EA] px-6 py-5 text-lg italic leading-relaxed text-[#0B6E3E]"
+        >
+          {b.text}
+        </blockquote>,
+      );
+      continue;
+    }
+
+    if (!leadDone) {
+      leadDone = true;
+      out.push(
+        <div key={i} className="mb-6">
+          <Lead text={b.text} />
+        </div>,
+      );
+      continue;
+    }
+
+    out.push(
+      <p
+        key={i}
+        className="mb-5 whitespace-pre-line text-[15px] leading-[2] text-[#1B3F34]/75"
+      >
+        {b.text}
+      </p>,
+    );
+  }
+
+  return <div>{out}</div>;
 }
 
 export default async function NewsArticlePage({ params }: Props) {
   const { slug } = await params;
   const article = await getNewsBySlug(slug);
   if (!article) notFound();
+
+  // Photos already placed inside the article are not repeated in the
+  // "Photo gallery" at the bottom.
+  const inlineNums = new Set(
+    Array.from((article.content ?? "").matchAll(/\[\[photo:(\d+)\]\]/g), (m) =>
+      Number(m[1]),
+    ),
+  );
+  const galleryRest = article.gallery.filter((_, i) => !inlineNums.has(i + 1));
 
   return (
     <main className="min-h-screen bg-[#F7F5EC]">
@@ -178,12 +254,12 @@ export default async function NewsArticlePage({ params }: Props) {
         {/* Text column is left-aligned with the image, not centered */}
         {article.content && (
           <div className="max-w-3xl">
-            <ArticleBody content={article.content} />
+            <ArticleBody content={article.content} gallery={article.gallery} />
           </div>
         )}
       </article>
 
-      {article.gallery.length > 0 && (
+      {galleryRest.length > 0 && (
         <section className="bg-[#EEF4EA] py-14">
           <div className={CONTAINER}>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#0B6E3E]">
@@ -195,7 +271,7 @@ export default async function NewsArticlePage({ params }: Props) {
             <p className="mt-1 text-xs text-[#1B3F34]/60">
               Browse the moments captured from this story.
             </p>
-            <NewsGallery images={article.gallery} />
+            <NewsGallery images={galleryRest} />
           </div>
         </section>
       )}
