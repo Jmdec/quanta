@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { NewsList } from "@/components/news/NewsList";
-import { FitImage } from "@/components/news/FitImage";
 import { getNews, formatDate } from "@/lib/news";
 
 export const metadata: Metadata = { title: "News & Events" };
@@ -64,20 +63,21 @@ export default async function NewsPage() {
 
           <Link
             href={`/news/${featured.slug}`}
-            className="group mt-5 grid overflow-hidden rounded-3xl border border-[#1B3F34]/10 bg-white shadow-sm transition-shadow hover:shadow-lg md:grid-cols-[1.35fr_1fr]"
+            className="group mt-5 grid overflow-hidden rounded-3xl border border-[#1B3F34]/10 bg-white shadow-sm transition-shadow hover:shadow-lg md:grid-cols-[1.6fr_1fr]"
           >
-            {/* Whole image is shown (no cropping) */}
-            <div className="aspect-[4/3] md:aspect-auto md:min-h-[380px]">
-              {featured.cover ? (
-                <FitImage
+            {/* relative + min-height: the grid stretches this cell;
+                the image is absolute so it always fills it (no whitespace) */}
+            <div className="relative aspect-[16/10] overflow-hidden bg-[#E9F0E6] md:aspect-auto md:min-h-[360px]">
+              {featured.cover && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
                   src={featured.cover}
-                  className="h-full w-full"
-                  zoomOnHover
+                  alt=""
+                  className="absolute inset-0 h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
                 />
-              ) : (
-                <div className="h-full w-full bg-[#E9F0E6]" />
               )}
             </div>
+
             <div className="flex flex-col justify-center p-8 sm:p-10">
               <div className="flex items-center gap-3">
                 <span className="rounded-full bg-[#E9F0E6] px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#1B3F34]">
