@@ -3,7 +3,8 @@
 
 /**
  * Shows the WHOLE image (no cropping). The empty space around it is
- * filled with a blurred copy of the same image, so it never looks bare.
+ * filled with a blurred, more vivid copy of the same image, so it
+ * looks like an intentional backdrop and not a gray bar.
  */
 export function FitImage({
   src,
@@ -16,7 +17,7 @@ export function FitImage({
   alt?: string;
   className?: string; // size/shape of the frame, e.g. "aspect-[16/10]"
   loading?: "lazy" | "eager";
-  zoomOnHover?: boolean;
+  zoomOnHover?: boolean; // parent must have the "group" class
 }) {
   return (
     <div className={`relative overflow-hidden bg-[#E9F0E6] ${className}`}>
@@ -26,7 +27,7 @@ export function FitImage({
         alt=""
         aria-hidden
         loading={loading}
-        className="absolute inset-0 h-full w-full scale-110 object-cover opacity-70 blur-2xl"
+        className="absolute inset-0 h-full w-full scale-125 object-cover blur-xl saturate-150"
       />
       {/* the real image, fully visible */}
       <img
