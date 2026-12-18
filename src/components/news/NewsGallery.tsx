@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
+import { FitImage } from "./FitImage";
 
 export function NewsGallery({ images }: { images: string[] }) {
   const [index, setIndex] = useState<number | null>(null);
@@ -15,15 +16,10 @@ export function NewsGallery({ images }: { images: string[] }) {
             key={src}
             type="button"
             onClick={() => setIndex(i)}
-            className="aspect-[4/3] overflow-hidden rounded-xl bg-[#E1EDD9] shadow-sm transition-transform hover:scale-[1.02]"
+            className="group overflow-hidden rounded-xl shadow-sm transition-transform hover:scale-[1.02]"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={src}
-              alt=""
-              loading="lazy"
-              className="h-full w-full object-cover"
-            />
+            {/* Whole photo is shown (no cropping) */}
+            <FitImage src={src} loading="lazy" className="aspect-[4/3]" />
           </button>
         ))}
       </div>

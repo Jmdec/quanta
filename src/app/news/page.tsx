@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { NewsList } from "@/components/news/NewsList";
+import { FitImage } from "@/components/news/FitImage";
 import { getNews, formatDate } from "@/lib/news";
 
 export const metadata: Metadata = { title: "News & Events" };
@@ -65,14 +66,16 @@ export default async function NewsPage() {
             href={`/news/${featured.slug}`}
             className="group mt-5 grid overflow-hidden rounded-3xl border border-[#1B3F34]/10 bg-white shadow-sm transition-shadow hover:shadow-lg md:grid-cols-[1.35fr_1fr]"
           >
-            <div className="aspect-[4/3] bg-[#E9F0E6] md:aspect-auto">
-              {featured.cover && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
+            {/* Whole image is shown (no cropping) */}
+            <div className="aspect-[4/3] md:aspect-auto md:min-h-[380px]">
+              {featured.cover ? (
+                <FitImage
                   src={featured.cover}
-                  alt=""
-                  className="h-full w-full object-cover"
+                  className="h-full w-full"
+                  zoomOnHover
                 />
+              ) : (
+                <div className="h-full w-full bg-[#E9F0E6]" />
               )}
             </div>
             <div className="flex flex-col justify-center p-8 sm:p-10">

@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { formatDate } from "@/lib/news-format";
+import { FitImage } from "./FitImage";
 import type { News } from "@/types/news";
 
 const PAGE_SIZE = 6;
@@ -148,15 +149,17 @@ function NewsCard({
       href={`/news/${article.slug}`}
       className="group block overflow-hidden rounded-2xl border border-[#1B3F34]/10 bg-white shadow-sm transition-shadow hover:shadow-lg focus-visible:outline-2 focus-visible:outline-[#0B6E3E]"
     >
-      <div className="relative aspect-[16/10] overflow-hidden bg-[#E9F0E6]">
-        {article.cover && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+      <div className="relative">
+        {/* Whole image is shown (no cropping) */}
+        {article.cover ? (
+          <FitImage
             src={article.cover}
-            alt=""
             loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+            className="aspect-[16/10]"
+            zoomOnHover
           />
+        ) : (
+          <div className="aspect-[16/10] bg-[#E9F0E6]" />
         )}
 
         {featured && (

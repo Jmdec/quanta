@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { NewsGallery } from "@/components/news/NewsGallery";
+import { FitImage } from "@/components/news/FitImage";
 import { getNewsBySlug, formatDate } from "@/lib/news";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -167,12 +168,11 @@ export default async function NewsArticlePage({ params }: Props) {
       </header>
 
       <article className={`${CONTAINER} py-10`}>
+        {/* Whole cover is shown (no cropping) */}
         {article.cover && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <FitImage
             src={article.cover}
-            alt=""
-            className="mb-10 aspect-[16/9] w-full rounded-2xl object-cover shadow-sm"
+            className="mb-10 aspect-[16/9] w-full rounded-2xl shadow-sm"
           />
         )}
         {/* Text column is left-aligned with the image, not centered */}
