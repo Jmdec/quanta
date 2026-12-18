@@ -1,10 +1,12 @@
 // components/admin/news-form-dialog.tsx
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { toast } from "sonner";
 import type { ApiNews } from "@/types/news";
 import { getImageUrl } from "@/lib/image-url";
+import { isAllowedImage, ALLOWED_LABEL } from "@/lib/chunk-upload";
 
 export type NewsFormValues = {
   title: string;
@@ -36,6 +38,9 @@ export function NewsFormDialog(props: Props) {
 const input =
   "w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-gray-500 focus:outline-none focus:ring-1 focus:ring-gray-500";
 
+const fileInput =
+  "block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-2 file:text-sm file:font-medium hover:file:bg-gray-200";
+
 function FormBody({
   initialData,
   categories,
@@ -57,6 +62,32 @@ function FormBody({
   const [cover, setCover] = useState<File | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [removeIds, setRemoveIds] = useState<number[]>([]);
+
+  // Preview ng bagong piniling cover. Ginawa sa onChange (hindi sa effect)
+  // para walang setState-in-effect at ligtas sa React strict mode.
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const coverPreviewRef = useRef<string | null>(null);
+
+  function updateCover(file: File | null) {
+    if (coverPreviewRef.current) URL.revokeObjectURL(coverPreviewRef.current);
+    const url = file ? URL.createObjectURL(file) : null;
+    coverPreviewRef.current = url;
+    setCover(file);
+    setCoverPreview(url);
+  }
+
+  // Linisin ang object URL kapag na-close ang dialog
+  useEffect(() => {
+    return () => {
+      if (coverPreviewRef.current) URL.revokeObjectURL(coverPreviewRef.current);
+    };
+  }, []);
+
+  // Kasalukuyang cover; kung wala, first gallery image ang ginagamit ng site
+  const hasOwnCover = Boolean(initialData?.cover_image);
+  const currentCoverUrl = getImageUrl(
+    initialData?.cover_image ?? initialData?.images[0]?.image ?? null,
+  );
 
   const canSubmit = title.trim() && category.trim() && !isSubmitting;
 
@@ -165,25 +196,67 @@ function FormBody({
             />
           </Field>
 
+          {/* ---------- Cover image ---------- */}
           <Field
             label="Cover image"
-            hint={
-              initialData?.cover_image
+            hint={`${ALLOWED_LABEL} only, max 25MB. ${
+              hasOwnCover
                 ? "Leave empty to keep the current cover."
                 : "Leave empty to use the first gallery image."
-            }
+            }`}
           >
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"
-              onChange={(e) => setCover(e.target.files?.[0] ?? null)}
-              className="block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-2 file:text-sm file:font-medium hover:file:bg-gray-200"
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                if (f && !isAllowedImage(f)) {
+                  toast.error(
+                    `${f.name} is not allowed. Use ${ALLOWED_LABEL}.`,
+                  );
+                  e.target.value = "";
+                  updateCover(null);
+                  return;
+                }
+                updateCover(f);
+              }}
+              className={fileInput}
             />
+
+            {(coverPreview || currentCoverUrl) && (
+              <div className="mt-3">
+                <p className="mb-2 text-xs text-gray-500">
+                  {coverPreview
+                    ? "New cover (not saved yet)"
+                    : hasOwnCover
+                      ? "Current cover"
+                      : "Current cover (first gallery image)"}
+                </p>
+                <div className="relative h-32 w-48 overflow-hidden rounded-lg ring-1 ring-black/10">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={coverPreview ?? currentCoverUrl ?? ""}
+                    alt="Cover preview"
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+                {coverPreview && (
+                  <button
+                    type="button"
+                    onClick={() => updateCover(null)}
+                    className="mt-2 text-xs font-medium text-gray-500 hover:text-red-600"
+                  >
+                    Remove new cover
+                  </button>
+                )}
+              </div>
+            )}
           </Field>
 
+          {/* ---------- Gallery images ---------- */}
           <Field
             label="Gallery images"
-            hint="Select as many as you like. You can add more than once."
+            hint={`${ALLOWED_LABEL} only, max 25MB each. Select as many as you like. You can add more than once.`}
           >
             <input
               type="file"
@@ -191,10 +264,19 @@ function FormBody({
               accept="image/jpeg,image/png,image/webp"
               onChange={(e) => {
                 const picked = Array.from(e.target.files ?? []);
-                setFiles((prev) => [...prev, ...picked]);
+                const valid = picked.filter(isAllowedImage);
+                const rejected = picked.filter((f) => !isAllowedImage(f));
+
+                if (rejected.length > 0) {
+                  toast.error(`Only ${ALLOWED_LABEL} are allowed`, {
+                    description: `Skipped: ${rejected.map((f) => f.name).join(", ")}`,
+                  });
+                }
+
+                setFiles((prev) => [...prev, ...valid]);
                 e.target.value = ""; // allow re-picking the same file
               }}
-              className="block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-2 file:text-sm file:font-medium hover:file:bg-gray-200"
+              className={fileInput}
             />
 
             {files.length > 0 && (
