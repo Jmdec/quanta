@@ -457,11 +457,13 @@ function DetailSheet({
         ...Object.keys(log.new_values ?? {}),
       ]),
     );
-    return keys.map((k) => ({
-      field: k,
-      before: log.old_values?.[k],
-      after: log.new_values?.[k],
-    }));
+    return keys
+      .filter((k) => k.toLowerCase() !== "id")
+      .map((k) => ({
+        field: k,
+        before: log.old_values?.[k],
+        after: log.new_values?.[k],
+      }));
   }, [log]);
 
   const a = log ? actionStyle(log.action) : null;
