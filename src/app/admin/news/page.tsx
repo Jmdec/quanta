@@ -12,12 +12,18 @@ import {
   NewsFormValues,
 } from "@/components/admin/news-form-dialog";
 import { getImageUrl } from "@/lib/image-url";
+import {
+  uploadInChunks,
+  isAllowedImage,
+  ALLOWED_LABEL,
+} from "@/lib/chunk-upload";
 import type { ApiListResponse, ApiNews } from "@/types/news";
 
 const PAGE_SIZE = 10;
 
 // Max size per uploaded image (cover and gallery photos).
-const MAX_UPLOAD_MB = 4;
+// Files are sent in 3MB chunks, so this is no longer limited by Vercel.
+const MAX_UPLOAD_MB = 25;
 const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
 function formatMB(bytes: number) {
@@ -100,12 +106,22 @@ export default function AdminNewsPage() {
   }, [articles, category, search]);
 
   async function handleSave(values: NewsFormValues) {
-    // Block files over the limit before uploading anything.
-    const tooBig = [
+    const allFiles: File[] = [
       ...(values.cover ? [values.cover] : []),
       ...values.files,
-    ].filter((f) => f.size > MAX_UPLOAD_BYTES);
+    ];
 
+    // 1) Block wrong file types before uploading anything.
+    const wrongType = allFiles.filter((f) => !isAllowedImage(f));
+    if (wrongType.length > 0) {
+      toast.error(`Only ${ALLOWED_LABEL} images are allowed`, {
+        description: wrongType.map((f) => f.name).join(", "),
+      });
+      return;
+    }
+
+    // 2) Block files over the size limit.
+    const tooBig = allFiles.filter((f) => f.size > MAX_UPLOAD_BYTES);
     if (tooBig.length > 0) {
       toast.error(`Images must be less than ${MAX_UPLOAD_MB}MB`, {
         description: tooBig
@@ -116,7 +132,39 @@ export default function AdminNewsPage() {
     }
 
     setIsSaving(true);
+    const toastId = "news-upload";
+
     try {
+      // 3) Upload files in chunks; each returns an upload id.
+      const totalBytes = allFiles.reduce((sum, f) => sum + f.size, 0);
+      let doneBytes = 0; // bytes of files already finished
+      const ids: string[] = [];
+
+      for (let i = 0; i < allFiles.length; i++) {
+        const file = allFiles[i];
+
+        // fraction = progress of the current file (0 to 1)
+        const show = (fraction: number) => {
+          const pct = Math.round(
+            ((doneBytes + file.size * fraction) / totalBytes) * 100,
+          );
+          toast.loading(
+            `Uploading image ${i + 1} of ${allFiles.length}… ${pct}%`,
+            { id: toastId },
+          );
+        };
+
+        show(0);
+        ids.push(await uploadInChunks(file, show));
+        doneBytes += file.size;
+      }
+
+      const coverId = values.cover ? ids[0] : null;
+      const imageIds = values.cover ? ids.slice(1) : ids;
+
+      toast.loading("Saving article…", { id: toastId });
+
+      // 4) Send only text fields + upload ids (small request, no files).
       const formData = new FormData();
       formData.set("title", values.title);
       formData.set("category", values.category);
@@ -125,8 +173,8 @@ export default function AdminNewsPage() {
       formData.set("content", values.content);
       // FormData only holds strings; "1"/"0" passes Laravel's boolean rule.
       formData.set("is_featured", values.is_featured ? "1" : "0");
-      if (values.cover) formData.set("cover_image", values.cover);
-      values.files.forEach((f) => formData.append("images[]", f));
+      if (coverId) formData.set("cover_upload_id", coverId);
+      imageIds.forEach((id) => formData.append("image_upload_ids[]", id));
       values.removeIds.forEach((id) =>
         formData.append("remove_image_ids[]", String(id)),
       );
@@ -134,24 +182,21 @@ export default function AdminNewsPage() {
       const url = editing ? `/api/admin/news/${editing.id}` : "/api/admin/news";
       const res = await fetch(url, { method: "POST", body: formData });
 
-      // A 413 from the server/proxy usually has no JSON body.
-      if (res.status === 413) {
-        throw new Error(
-          `Upload too large. Keep each image under ${MAX_UPLOAD_MB}MB.`,
-        );
-      }
-
       const json = await res.json();
       if (!res.ok || !json.success) {
         throw new Error(json.message || "Failed to save");
       }
 
-      toast.success(editing ? "Article updated." : "Article published.");
+      toast.success(editing ? "Article updated." : "Article published.", {
+        id: toastId,
+      });
       setFormOpen(false);
       setEditing(null);
       await loadArticles();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save");
+      toast.error(err instanceof Error ? err.message : "Failed to save", {
+        id: toastId,
+      });
     } finally {
       setIsSaving(false);
     }
@@ -267,13 +312,20 @@ export default function AdminNewsPage() {
           </button>
         </div>
 
-        {/* Upload size reminder */}
+        {/* Upload rules reminder */}
         <div className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
           <Info className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>
-            Each image (cover and photos) must be less than {MAX_UPLOAD_MB}MB.
-            Compress large photos before uploading.
-          </p>
+          <div>
+            <p>
+              Accepted image types:{" "}
+              <span className="font-semibold">{ALLOWED_LABEL}</span>. Each image
+              (cover and photos) must be less than {MAX_UPLOAD_MB}MB.
+            </p>
+            <p className="mt-0.5 text-xs text-amber-700">
+              HEIC (iPhone), GIF, SVG, and PDF files are not supported. Large
+              images upload in parts, so they may take a little longer.
+            </p>
+          </div>
         </div>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
