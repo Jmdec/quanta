@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ApiNews } from "@/types/news";
 import { getImageUrl } from "@/lib/image-url";
@@ -20,11 +20,19 @@ export type NewsFormValues = {
   removeIds: number[]; // existing gallery images to delete (edit only)
 };
 
+export type UploadProgress = {
+  phase: "uploading" | "saving" | "done";
+  percent: number; // 0-100
+  current: number; // index ng file na ina-upload ngayon
+  names: string[]; // pangalan ng lahat ng files (cover muna)
+};
+
 type Props = {
   open: boolean;
   initialData: ApiNews | null;
   categories: string[]; // suggestions only; any text is allowed
   isSubmitting: boolean;
+  progress: UploadProgress | null;
   onCancel: () => void;
   onSubmit: (values: NewsFormValues) => void;
 };
@@ -45,6 +53,7 @@ function FormBody({
   initialData,
   categories,
   isSubmitting,
+  progress,
   onCancel,
   onSubmit,
 }: Props) {
@@ -63,8 +72,7 @@ function FormBody({
   const [files, setFiles] = useState<File[]>([]);
   const [removeIds, setRemoveIds] = useState<number[]>([]);
 
-  // Preview ng bagong piniling cover. Ginawa sa onChange (hindi sa effect)
-  // para walang setState-in-effect at ligtas sa React strict mode.
+  // Preview ng bagong piniling cover.
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const coverPreviewRef = useRef<string | null>(null);
 
@@ -76,14 +84,12 @@ function FormBody({
     setCoverPreview(url);
   }
 
-  // Linisin ang object URL kapag na-close ang dialog
   useEffect(() => {
     return () => {
       if (coverPreviewRef.current) URL.revokeObjectURL(coverPreviewRef.current);
     };
   }, []);
 
-  // Kasalukuyang cover; kung wala, first gallery image ang ginagamit ng site
   const hasOwnCover = Boolean(initialData?.cover_image);
   const currentCoverUrl = getImageUrl(
     initialData?.cover_image ?? initialData?.images[0]?.image ?? null,
@@ -99,7 +105,7 @@ function FormBody({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-xl">
+      <div className="relative flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
           <h2 className="text-lg font-semibold text-gray-900">
             {initialData ? "Edit article" : "New article"}
@@ -107,8 +113,9 @@ function FormBody({
           <button
             type="button"
             onClick={onCancel}
+            disabled={isSubmitting}
             aria-label="Close"
-            className="rounded-lg p-1 text-gray-500 hover:bg-gray-100"
+            className="rounded-lg p-1 text-gray-500 hover:bg-gray-100 disabled:opacity-40"
           >
             <X className="h-5 w-5" />
           </button>
@@ -348,7 +355,8 @@ function FormBody({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            disabled={isSubmitting}
+            className="rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
           >
             Cancel
           </button>
@@ -377,7 +385,153 @@ function FormBody({
                 : "Publish article"}
           </button>
         </div>
+
+        {/* Progress overlay: nasa loob ng form card */}
+        {progress && <ProgressOverlay progress={progress} />}
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Progress overlay                                                    */
+/* ------------------------------------------------------------------ */
+
+const RADIUS = 52;
+const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+
+function ProgressOverlay({ progress }: { progress: UploadProgress }) {
+  const { phase, percent, current, names } = progress;
+  const done = phase === "done";
+
+  const title = done
+    ? "All done!"
+    : phase === "saving"
+      ? "Saving article…"
+      : "Uploading images…";
+
+  const subtitle = done
+    ? "Your article is ready."
+    : phase === "saving"
+      ? "Almost there, finishing up."
+      : `Image ${Math.min(current + 1, names.length)} of ${names.length}. Please keep this window open.`;
+
+  return (
+    <div className="news-overlay absolute inset-0 z-10 flex flex-col items-center justify-center bg-white/90 px-6 py-8 backdrop-blur-sm">
+      {/* Ring */}
+      <div className={`relative h-36 w-36 ${done ? "news-pop" : ""}`}>
+        <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
+          <circle
+            cx="60"
+            cy="60"
+            r={RADIUS}
+            fill="none"
+            strokeWidth="9"
+            className="stroke-gray-200"
+          />
+          <circle
+            cx="60"
+            cy="60"
+            r={RADIUS}
+            fill="none"
+            strokeWidth="9"
+            strokeLinecap="round"
+            strokeDasharray={CIRCUMFERENCE}
+            strokeDashoffset={CIRCUMFERENCE * (1 - percent / 100)}
+            className={`transition-all duration-500 ease-out ${
+              done ? "stroke-[#0b5a32]" : "stroke-gray-900"
+            }`}
+          />
+        </svg>
+
+        <div className="absolute inset-0 flex items-center justify-center">
+          {done ? (
+            <Check className="h-12 w-12 text-[#0b5a32]" strokeWidth={3} />
+          ) : (
+            <span className="text-3xl font-semibold tabular-nums text-gray-900">
+              {percent}
+              <span className="text-lg text-gray-400">%</span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      <h3 className="mt-5 text-lg font-semibold text-gray-900">{title}</h3>
+      <p className="mt-1 text-center text-sm text-gray-500">{subtitle}</p>
+
+      {/* Linear bar with shimmer */}
+      <div className="mt-5 h-2 w-full max-w-xs overflow-hidden rounded-full bg-gray-200">
+        <div
+          className={`news-shimmer h-full rounded-full transition-all duration-500 ease-out ${
+            done ? "bg-[#0b5a32]" : "bg-gray-900"
+          }`}
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+
+      {/* File checklist */}
+      {names.length > 0 && (
+        <ul className="mt-5 max-h-36 w-full max-w-xs space-y-1.5 overflow-y-auto">
+          {names.map((name, i) => {
+            const status =
+              phase !== "uploading" || i < current
+                ? "done"
+                : i === current
+                  ? "active"
+                  : "waiting";
+            return (
+              <li
+                key={`${name}-${i}`}
+                className="flex items-center gap-2 text-xs text-gray-600"
+              >
+                <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                  {status === "done" && (
+                    <Check className="h-4 w-4 text-[#0b5a32]" strokeWidth={3} />
+                  )}
+                  {status === "active" && (
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-gray-300 border-t-gray-900" />
+                  )}
+                  {status === "waiting" && (
+                    <span className="h-2 w-2 rounded-full bg-gray-300" />
+                  )}
+                </span>
+                <span
+                  className={`truncate ${
+                    status === "active" ? "font-medium text-gray-900" : ""
+                  } ${status === "waiting" ? "text-gray-400" : ""}`}
+                >
+                  {name}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <style>{`
+        @keyframes news-fade { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes news-pop {
+          0% { transform: scale(0.85); }
+          60% { transform: scale(1.08); }
+          100% { transform: scale(1); }
+        }
+        @keyframes news-shimmer {
+          0% { background-position: 200% 0; }
+          100% { background-position: -200% 0; }
+        }
+        .news-overlay { animation: news-fade 200ms ease-out; }
+        .news-pop { animation: news-pop 450ms ease-out; }
+        .news-shimmer {
+          background-image: linear-gradient(
+            90deg,
+            rgba(255,255,255,0) 0%,
+            rgba(255,255,255,0.35) 50%,
+            rgba(255,255,255,0) 100%
+          );
+          background-size: 200% 100%;
+          animation: news-shimmer 1.6s linear infinite;
+        }
+      `}</style>
     </div>
   );
 }

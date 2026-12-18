@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import {
   NewsFormDialog,
   NewsFormValues,
+  UploadProgress,
 } from "@/components/admin/news-form-dialog";
 import { getImageUrl } from "@/lib/image-url";
 import {
@@ -39,6 +40,7 @@ export default function AdminNewsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ApiNews | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<ApiNews | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -132,26 +134,28 @@ export default function AdminNewsPage() {
     }
 
     setIsSaving(true);
-    const toastId = "news-upload";
+    const names = allFiles.map((f) => f.name);
+    setProgress({
+      phase: names.length > 0 ? "uploading" : "saving",
+      percent: 0,
+      current: 0,
+      names,
+    });
 
     try {
-      // 3) Upload files in chunks; each returns an upload id.
+      // 3) Upload files in chunks. Upload = 0-90%, saving = 95%, done = 100%.
       const totalBytes = allFiles.reduce((sum, f) => sum + f.size, 0);
-      let doneBytes = 0; // bytes of files already finished
+      let doneBytes = 0;
       const ids: string[] = [];
 
       for (let i = 0; i < allFiles.length; i++) {
         const file = allFiles[i];
 
-        // fraction = progress of the current file (0 to 1)
         const show = (fraction: number) => {
           const pct = Math.round(
-            ((doneBytes + file.size * fraction) / totalBytes) * 100,
+            ((doneBytes + file.size * fraction) / totalBytes) * 90,
           );
-          toast.loading(
-            `Uploading image ${i + 1} of ${allFiles.length}… ${pct}%`,
-            { id: toastId },
-          );
+          setProgress({ phase: "uploading", percent: pct, current: i, names });
         };
 
         show(0);
@@ -162,7 +166,12 @@ export default function AdminNewsPage() {
       const coverId = values.cover ? ids[0] : null;
       const imageIds = values.cover ? ids.slice(1) : ids;
 
-      toast.loading("Saving article…", { id: toastId });
+      setProgress({
+        phase: "saving",
+        percent: 95,
+        current: names.length,
+        names,
+      });
 
       // 4) Send only text fields + upload ids (small request, no files).
       const formData = new FormData();
@@ -187,18 +196,24 @@ export default function AdminNewsPage() {
         throw new Error(json.message || "Failed to save");
       }
 
-      toast.success(editing ? "Article updated." : "Article published.", {
-        id: toastId,
+      // Show "All done!" briefly before closing the form
+      setProgress({
+        phase: "done",
+        percent: 100,
+        current: names.length,
+        names,
       });
+      await new Promise((r) => setTimeout(r, 800));
+
+      toast.success(editing ? "Article updated." : "Article published.");
       setFormOpen(false);
       setEditing(null);
       await loadArticles();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save", {
-        id: toastId,
-      });
+      toast.error(err instanceof Error ? err.message : "Failed to save");
     } finally {
       setIsSaving(false);
+      setProgress(null);
     }
   }
 
@@ -394,6 +409,7 @@ export default function AdminNewsPage() {
         initialData={editing}
         categories={categories}
         isSubmitting={isSaving}
+        progress={progress}
         onCancel={() => {
           setFormOpen(false);
           setEditing(null);
