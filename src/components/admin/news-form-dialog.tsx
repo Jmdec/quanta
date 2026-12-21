@@ -18,6 +18,7 @@ export type NewsFormValues = {
   cover: File | null;
   files: File[]; // all NEW photos (in the story + at the end), uploaded in chunks
   removeIds: number[]; // existing photos to delete (edit only)
+  imageOrder: number[]; // saved photos in their final order (edit only)
 };
 
 export type UploadProgress = {
@@ -64,7 +65,8 @@ const ACCEPT = "image/jpeg,image/png,image/webp";
  *   "[[photo:N|gallery|Caption]]"  -> the Nth photo, in a gallery grid
  *   "[[caption:N|Caption]]"        -> caption of a photo in the end gallery
  *
- * Captions are URL-encoded, so they can never break the tokens.
+ * N is the position of the photo in the article's images, sorted by
+ * sort_order. Captions are URL-encoded, so they can never break the tokens.
  * The form builds this text for you. Nobody has to type the codes.
  * Photos that are not placed under a paragraph show in the photo gallery
  * at the bottom of the story page.
@@ -102,6 +104,14 @@ const sameRef = (a: Ref, b: Ref) =>
     : b.type === "new" && a.key === b.key;
 
 const refKey = (r: Ref) => (r.type === "new" ? `n-${r.key}` : `e-${r.id}`);
+
+// Moves one item from index `from` to index `to`.
+function moveItem<T>(arr: T[], from: number, to: number): T[] {
+  const copy = [...arr];
+  const [item] = copy.splice(from, 1);
+  copy.splice(to, 0, item);
+  return copy;
+}
 
 // encodeURIComponent never produces "]" or "|", so captions are safe in tokens.
 const enc = (s: string) => encodeURIComponent(s.replace(/\s+/g, " ").trim());
@@ -221,6 +231,11 @@ function FormBody({
   const [cover, setCover] = useState<File | null>(null);
   const [removeIds, setRemoveIds] = useState<number[]>([]);
 
+  // Order of the SAVED photos (IDs). Changes when the user drags them.
+  const [existingOrder, setExistingOrder] = useState<number[]>(() =>
+    (initialData?.images ?? []).map((i) => i.id),
+  );
+
   // The story: a list of parts. Each part has its text, the photos shown
   // right under it, and how those photos are laid out (full size / gallery).
   const [initial] = useState(() =>
@@ -274,12 +289,16 @@ function FormBody({
 
   /* ---------- photos ---------- */
 
-  const keptExisting = (initialData?.images ?? []).filter(
-    (i) => !removeIds.includes(i.id),
-  );
+  // Saved photos that are kept, in the order the user arranged them.
+  const imageById = new Map((initialData?.images ?? []).map((i) => [i.id, i]));
+  const keptExisting = existingOrder
+    .filter((id) => !removeIds.includes(id))
+    .map((id) => imageById.get(id))
+    .filter((i): i is ImageRow => Boolean(i));
 
-  // Photo number after saving: kept saved photos first, then new photos in
-  // the order they are uploaded. This matches how the server stores them.
+  // Photo number after saving: kept saved photos first (in their new order),
+  // then new photos in the order they are uploaded. This matches the server,
+  // which applies image_order first and then appends the new uploads.
   function numberOf(r: Ref): number | null {
     if (r.type === "existing") {
       const i = keptExisting.findIndex((x) => x.id === r.id);
@@ -291,7 +310,7 @@ function FormBody({
 
   function urlOf(r: Ref): string | null {
     if (r.type === "new") return pool.find((p) => p.key === r.key)?.url ?? null;
-    const img = initialData?.images.find((i) => i.id === r.id);
+    const img = imageById.get(r.id);
     return img ? getImageUrl(img.image) : null;
   }
 
@@ -351,6 +370,39 @@ function FormBody({
       delete next[refKey(ref)];
       return next;
     });
+  }
+
+  // Reorder photos shown under one paragraph.
+  function reorderInPart(partId: string, from: Ref, to: Ref) {
+    setParts((ps) =>
+      ps.map((p) => {
+        if (p.id !== partId) return p;
+        const i = p.refs.findIndex((r) => sameRef(r, from));
+        const j = p.refs.findIndex((r) => sameRef(r, to));
+        if (i < 0 || j < 0 || i === j) return p;
+        return { ...p, refs: moveItem(p.refs, i, j) };
+      }),
+    );
+  }
+
+  // Reorder photos at the end. Saved photos and new photos are each
+  // reordered within their own group.
+  function reorderEnd(from: Ref, to: Ref) {
+    if (from.type === "existing" && to.type === "existing") {
+      setExistingOrder((o) => {
+        const i = o.indexOf(from.id);
+        const j = o.indexOf(to.id);
+        if (i < 0 || j < 0 || i === j) return o;
+        return moveItem(o, i, j);
+      });
+    } else if (from.type === "new" && to.type === "new") {
+      setPool((p) => {
+        const i = p.findIndex((x) => x.key === from.key);
+        const j = p.findIndex((x) => x.key === to.key);
+        if (i < 0 || j < 0 || i === j) return p;
+        return moveItem(p, i, j);
+      });
+    }
   }
 
   // Photos not placed under a paragraph -> shown in the gallery at the end.
@@ -563,7 +615,7 @@ function FormBody({
           <Section
             step={3}
             title="Write your story"
-            help="Type your paragraphs below. Want photos in the middle of the story? Press “Add photos” under the paragraph where they should appear. Choose Full size or Gallery, and add a short description to each photo. Visitors can click a photo to enlarge it."
+            help="Type your paragraphs below. Want photos in the middle of the story? Press “Add photos” under the paragraph where they should appear. Choose Full size or Gallery, and add a short description to each photo. Drag a photo to rearrange the order. Visitors can click a photo to enlarge it."
           >
             <div className="space-y-3">
               {parts.map((part, i) => (
@@ -580,6 +632,9 @@ function FormBody({
                   onLayout={(layout) => patchPart(part.id, { layout })}
                   onAddPhotos={(files) => addPhotosToPart(part.id, files)}
                   onRemovePhoto={deletePhoto}
+                  onReorderPhotos={(from, to) =>
+                    reorderInPart(part.id, from, to)
+                  }
                   onMove={(dir) => movePart(part.id, dir)}
                   onDelete={() => deletePart(part)}
                   onAddBelow={() => addPartBelow(i)}
@@ -601,9 +656,12 @@ function FormBody({
               onCaption={setCaption}
               onAdd={addPhotosAtEnd}
               onRemove={deletePhoto}
+              onReorder={reorderEnd}
+              canDrop={(a, b) => a.type === b.type}
             />
             <p className="text-xs text-gray-500">
-              Photos are only deleted from the website when you press Save.
+              Photos are only deleted from the website when you press Save. The
+              new order is also applied when you press Save.
             </p>
           </Section>
         </div>
@@ -631,6 +689,7 @@ function FormBody({
                 cover,
                 files: pool.map((p) => p.file),
                 removeIds,
+                imageOrder: keptExisting.map((i) => i.id),
               })
             }
             className="rounded-lg bg-gray-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-gray-800 disabled:opacity-50"
@@ -688,6 +747,8 @@ function PhotoStrip({
   onCaption,
   onAdd,
   onRemove,
+  onReorder,
+  canDrop = () => true,
 }: {
   refs: Ref[];
   urlOf: (r: Ref) => string | null;
@@ -695,63 +756,118 @@ function PhotoStrip({
   onCaption: (r: Ref, text: string) => void;
   onAdd: (files: File[]) => void;
   onRemove: (r: Ref) => void;
+  onReorder?: (from: Ref, to: Ref) => void;
+  canDrop?: (from: Ref, to: Ref) => boolean;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState<Ref | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+
+  function endDrag() {
+    setDragging(null);
+    setOver(null);
+  }
 
   return (
-    <div className="flex flex-wrap items-start gap-3">
-      {refs.map((r) => {
-        const url = urlOf(r);
-        return (
-          <div key={refKey(r)} className="w-36">
-            <div className="relative h-24 w-36 overflow-hidden rounded-lg bg-white ring-1 ring-black/10">
-              {url && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={url} alt="" className="h-full w-full object-cover" />
-              )}
-              <button
-                type="button"
-                onClick={() => onRemove(r)}
-                title="Remove this photo"
-                aria-label="Remove this photo"
-                className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white hover:bg-red-600"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </div>
-            <input
-              type="text"
-              maxLength={150}
-              value={captionOf(r)}
-              onChange={(e) => onCaption(r, e.target.value)}
-              placeholder="Short description…"
-              aria-label="Photo description"
-              className="mt-1.5 w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-800 placeholder:text-gray-400 focus:border-gray-500 focus:outline-none"
-            />
-          </div>
-        );
-      })}
+    <div>
+      {onReorder && refs.length > 1 && (
+        <p className="mb-2 text-xs text-gray-500">
+          Drag a photo to rearrange the order.
+        </p>
+      )}
+      <div className="flex flex-wrap items-start gap-3">
+        {refs.map((r) => {
+          const url = urlOf(r);
+          const k = refKey(r);
+          const isDragging = dragging !== null && refKey(dragging) === k;
+          const droppable =
+            dragging !== null && refKey(dragging) !== k && canDrop(dragging, r);
+          const isOver = droppable && over === k;
 
-      <button
-        type="button"
-        onClick={() => fileRef.current?.click()}
-        className="flex h-24 w-24 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-gray-300 bg-white text-[11px] font-medium text-gray-500 hover:border-[#0b5a32] hover:text-[#0b5a32]"
-      >
-        <ImagePlus className="h-5 w-5" />
-        Add photos
-      </button>
-      <input
-        ref={fileRef}
-        type="file"
-        multiple
-        accept={ACCEPT}
-        className="hidden"
-        onChange={(e) => {
-          const picked = Array.from(e.target.files ?? []);
-          e.target.value = ""; // allow re-picking the same file
-          if (picked.length > 0) onAdd(picked);
-        }}
-      />
+          return (
+            <div
+              key={k}
+              className="w-36"
+              onDragOver={(e) => {
+                if (!droppable) return;
+                e.preventDefault();
+                setOver(k);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragging && droppable) onReorder?.(dragging, r);
+                endDrag();
+              }}
+            >
+              {/* Only the photo is draggable, so the caption input still
+                  works normally (typing / selecting text). */}
+              <div
+                draggable={Boolean(onReorder)}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", k);
+                  setDragging(r);
+                }}
+                onDragEnd={endDrag}
+                className={`relative h-24 w-36 overflow-hidden rounded-lg bg-white ring-1 transition ${
+                  onReorder ? "cursor-grab active:cursor-grabbing" : ""
+                } ${isDragging ? "opacity-40" : ""} ${
+                  isOver ? "ring-2 ring-[#0b5a32]" : "ring-black/10"
+                }`}
+              >
+                {url && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={url}
+                    alt=""
+                    draggable={false}
+                    className="h-full w-full object-cover"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => onRemove(r)}
+                  title="Remove this photo"
+                  aria-label="Remove this photo"
+                  className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white hover:bg-red-600"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+              <input
+                type="text"
+                maxLength={150}
+                value={captionOf(r)}
+                onChange={(e) => onCaption(r, e.target.value)}
+                placeholder="Short description…"
+                aria-label="Photo description"
+                className="mt-1.5 w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-800 placeholder:text-gray-400 focus:border-gray-500 focus:outline-none"
+              />
+            </div>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          className="flex h-24 w-24 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-gray-300 bg-white text-[11px] font-medium text-gray-500 hover:border-[#0b5a32] hover:text-[#0b5a32]"
+        >
+          <ImagePlus className="h-5 w-5" />
+          Add photos
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          accept={ACCEPT}
+          className="hidden"
+          onChange={(e) => {
+            const picked = Array.from(e.target.files ?? []);
+            e.target.value = ""; // allow re-picking the same file
+            if (picked.length > 0) onAdd(picked);
+          }}
+        />
+      </div>
     </div>
   );
 }
@@ -774,6 +890,7 @@ function PartCard({
   onLayout,
   onAddPhotos,
   onRemovePhoto,
+  onReorderPhotos,
   onMove,
   onDelete,
   onAddBelow,
@@ -789,6 +906,7 @@ function PartCard({
   onLayout: (l: Layout) => void;
   onAddPhotos: (files: File[]) => void;
   onRemovePhoto: (r: Ref) => void;
+  onReorderPhotos: (from: Ref, to: Ref) => void;
   onMove: (dir: -1 | 1) => void;
   onDelete: () => void;
   onAddBelow: () => void;
@@ -896,6 +1014,7 @@ function PartCard({
           onCaption={onCaption}
           onAdd={onAddPhotos}
           onRemove={onRemovePhoto}
+          onReorder={onReorderPhotos}
         />
       </div>
 

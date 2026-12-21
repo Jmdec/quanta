@@ -187,6 +187,12 @@ export default function AdminNewsPage() {
       values.removeIds.forEach((id) =>
         formData.append("remove_image_ids[]", String(id)),
       );
+      // Saved photos in their final order (edit only).
+      if (editing) {
+        values.imageOrder.forEach((id) =>
+          formData.append("image_order[]", String(id)),
+        );
+      }
 
       const url = editing ? `/api/admin/news/${editing.id}` : "/api/admin/news";
       const res = await fetch(url, { method: "POST", body: formData });
