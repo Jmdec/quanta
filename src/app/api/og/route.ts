@@ -1,4 +1,3 @@
-// app/api/og/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 
@@ -29,10 +28,14 @@ export async function GET(req: NextRequest) {
       return new NextResponse("Image too large", { status: 413 });
     }
 
+    // Check the source size: smaller than 1200x630 means it gets upscaled.
+    const meta = await sharp(buffer).metadata();
+    console.log("OG source:", meta.width, "x", meta.height, src);
+
     const out = await sharp(buffer)
       .rotate() // respect phone EXIF orientation
       .resize(1200, 630, { fit: "cover", position: "attention" })
-      .jpeg({ quality: 85, mozjpeg: true })
+      .jpeg({ quality: 92, chromaSubsampling: "4:4:4", mozjpeg: true })
       .toBuffer();
 
     return new NextResponse(new Uint8Array(out), {
