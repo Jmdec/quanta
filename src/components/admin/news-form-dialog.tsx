@@ -55,12 +55,16 @@ const ACCEPT = "image/jpeg,image/png,image/webp";
 /* Story model                                                         */
 /* ------------------------------------------------------------------ */
 /*
- * The story is saved as plain text (same as before):
- *   blank line    -> new paragraph
- *   "## Text"     -> big heading
- *   "> Text"      -> highlighted quote
- *   "[[photo:N]]" -> the Nth photo of the article, shown right here
+ * The story is saved as plain text:
+ *   blank line                     -> new paragraph
+ *   "## Text"                      -> big heading
+ *   "> Text"                       -> highlighted quote
+ *   "[[photo:N]]"                  -> the Nth photo, full size (old format)
+ *   "[[photo:N|full|Caption]]"     -> the Nth photo, full size, with caption
+ *   "[[photo:N|gallery|Caption]]"  -> the Nth photo, in a gallery grid
+ *   "[[caption:N|Caption]]"        -> caption of a photo in the end gallery
  *
+ * Captions are URL-encoded, so they can never break the tokens.
  * The form builds this text for you. Nobody has to type the codes.
  * Photos that are not placed under a paragraph show in the photo gallery
  * at the bottom of the story page.
@@ -68,13 +72,29 @@ const ACCEPT = "image/jpeg,image/png,image/webp";
 
 type ImageRow = ApiNews["images"][number];
 
+type Layout = "full" | "gallery";
+type Captions = Record<string, string>; // refKey -> caption
+
 type Ref = { type: "existing"; id: number } | { type: "new"; key: string };
 type PoolFile = { key: string; file: File; url: string };
 type TextKind = "p" | "h2" | "quote";
-type Part = { id: string; kind: TextKind; text: string; refs: Ref[] };
+type Part = {
+  id: string;
+  kind: TextKind;
+  text: string;
+  refs: Ref[];
+  layout: Layout;
+};
 
 let uidCounter = 0;
 const uid = () => `p${++uidCounter}`;
+const blankPart = (): Part => ({
+  id: uid(),
+  kind: "p",
+  text: "",
+  refs: [],
+  layout: "full",
+});
 
 const sameRef = (a: Ref, b: Ref) =>
   a.type === "existing"
@@ -83,7 +103,24 @@ const sameRef = (a: Ref, b: Ref) =>
 
 const refKey = (r: Ref) => (r.type === "new" ? `n-${r.key}` : `e-${r.id}`);
 
-function parseParts(content: string, images: ImageRow[]): Part[] {
+// encodeURIComponent never produces "]" or "|", so captions are safe in tokens.
+const enc = (s: string) => encodeURIComponent(s.replace(/\s+/g, " ").trim());
+const dec = (s?: string) => {
+  if (!s) return "";
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
+const PHOTO_RE = /^\[\[photo:(\d+)(?:\|(full|gallery))?(?:\|([^\]|]*))?\]\]$/;
+const CAPTION_RE = /^\[\[caption:(\d+)\|([^\]|]*)\]\]$/;
+
+function parseParts(
+  content: string,
+  images: ImageRow[],
+): { parts: Part[]; captions: Captions } {
   const chunks = content
     .replace(/\r\n/g, "\n")
     .split(/\n{2,}/)
@@ -91,34 +128,51 @@ function parseParts(content: string, images: ImageRow[]): Part[] {
     .filter(Boolean);
 
   const parts: Part[] = [];
+  const captions: Captions = {};
   const used = new Set<number>();
 
   for (const c of chunks) {
-    const m = c.match(/^\[\[photo:(\d+)\]\]$/);
+    const cap = c.match(CAPTION_RE);
+    if (cap) {
+      const img = images[Number(cap[1]) - 1];
+      if (img) captions[`e-${img.id}`] = dec(cap[2]);
+      continue;
+    }
+
+    const m = c.match(PHOTO_RE);
     if (m) {
       const img = images[Number(m[1]) - 1];
       if (!img || used.has(img.id)) continue;
       used.add(img.id);
       const ref: Ref = { type: "existing", id: img.id };
+      const layout = (m[2] as Layout | undefined) ?? "full";
+      if (m[3]) captions[`e-${img.id}`] = dec(m[3]);
       const last = parts[parts.length - 1];
-      if (last) last.refs.push(ref);
-      else parts.push({ id: uid(), kind: "p", text: "", refs: [ref] });
+      if (last) {
+        if (last.refs.length === 0) last.layout = layout;
+        last.refs.push(ref);
+      } else {
+        parts.push({ ...blankPart(), refs: [ref], layout });
+      }
       continue;
     }
+
     if (c.startsWith("## ")) {
-      parts.push({ id: uid(), kind: "h2", text: c.slice(3), refs: [] });
+      parts.push({ ...blankPart(), kind: "h2", text: c.slice(3) });
     } else if (c.startsWith("> ")) {
-      parts.push({ id: uid(), kind: "quote", text: c.slice(2), refs: [] });
+      parts.push({ ...blankPart(), kind: "quote", text: c.slice(2) });
     } else {
-      parts.push({ id: uid(), kind: "p", text: c, refs: [] });
+      parts.push({ ...blankPart(), text: c });
     }
   }
-  return parts;
+  return { parts, captions };
 }
 
 function serializeParts(
   parts: Part[],
   numberOf: (r: Ref) => number | null,
+  captions: Captions,
+  endRefs: Ref[],
 ): string {
   const out: string[] = [];
   for (const p of parts) {
@@ -128,8 +182,16 @@ function serializeParts(
     }
     for (const r of p.refs) {
       const n = numberOf(r);
-      if (n) out.push(`[[photo:${n}]]`);
+      if (!n) continue;
+      const cap = captions[refKey(r)]?.trim();
+      out.push(`[[photo:${n}|${p.layout}${cap ? `|${enc(cap)}` : ""}]]`);
     }
+  }
+  // Captions of photos that are not under a paragraph (end gallery)
+  for (const r of endRefs) {
+    const n = numberOf(r);
+    const cap = captions[refKey(r)]?.trim();
+    if (n && cap) out.push(`[[caption:${n}|${enc(cap)}]]`);
   }
   return out.join("\n\n");
 }
@@ -159,17 +221,21 @@ function FormBody({
   const [cover, setCover] = useState<File | null>(null);
   const [removeIds, setRemoveIds] = useState<number[]>([]);
 
-  // The story: a list of parts. Each part has its text and the photos shown
-  // right under it.
-  const [parts, setParts] = useState<Part[]>(() => {
-    const parsed = parseParts(
-      initialData?.content ?? "",
-      initialData?.images ?? [],
-    );
-    return parsed.length
-      ? parsed
-      : [{ id: uid(), kind: "p", text: "", refs: [] }];
-  });
+  // The story: a list of parts. Each part has its text, the photos shown
+  // right under it, and how those photos are laid out (full size / gallery).
+  const [initial] = useState(() =>
+    parseParts(initialData?.content ?? "", initialData?.images ?? []),
+  );
+  const [parts, setParts] = useState<Part[]>(() =>
+    initial.parts.length ? initial.parts : [blankPart()],
+  );
+
+  // Short description per photo, keyed by refKey(ref).
+  const [captions, setCaptions] = useState<Captions>(initial.captions);
+
+  function setCaption(ref: Ref, text: string) {
+    setCaptions((c) => ({ ...c, [refKey(ref)]: text }));
+  }
 
   // Every NEW photo lives here, wherever it is shown. All of them are
   // uploaded with the same chunk upload.
@@ -229,6 +295,8 @@ function FormBody({
     return img ? getImageUrl(img.image) : null;
   }
 
+  const captionOf = (r: Ref) => captions[refKey(r)] ?? "";
+
   // Validates, previews and adds files. Returns the added items.
   function addFiles(picked: File[]): PoolFile[] {
     const valid = picked.filter(isAllowedImage);
@@ -278,6 +346,11 @@ function FormBody({
     setParts((ps) =>
       ps.map((p) => ({ ...p, refs: p.refs.filter((r) => !sameRef(r, ref)) })),
     );
+    setCaptions((c) => {
+      const next = { ...c };
+      delete next[refKey(ref)];
+      return next;
+    });
   }
 
   // Photos not placed under a paragraph -> shown in the gallery at the end.
@@ -297,7 +370,7 @@ function FormBody({
   function addPartBelow(index: number) {
     setParts((ps) => [
       ...ps.slice(0, index + 1),
-      { id: uid(), kind: "p", text: "", refs: [] },
+      blankPart(),
       ...ps.slice(index + 1),
     ]);
   }
@@ -326,13 +399,14 @@ function FormBody({
     }
     setParts((ps) => {
       const next = ps.filter((p) => p.id !== part.id);
-      return next.length
-        ? next
-        : [{ id: uid(), kind: "p", text: "", refs: [] }];
+      return next.length ? next : [blankPart()];
     });
   }
 
-  function patchPart(id: string, patch: Partial<Pick<Part, "text" | "kind">>) {
+  function patchPart(
+    id: string,
+    patch: Partial<Pick<Part, "text" | "kind" | "layout">>,
+  ) {
     setParts((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   }
 
@@ -489,7 +563,7 @@ function FormBody({
           <Section
             step={3}
             title="Write your story"
-            help="Type your paragraphs below. Want photos in the middle of the story? Press “Add photos” under the paragraph where they should appear."
+            help="Type your paragraphs below. Want photos in the middle of the story? Press “Add photos” under the paragraph where they should appear. Choose Full size or Gallery, and add a short description to each photo. Visitors can click a photo to enlarge it."
           >
             <div className="space-y-3">
               {parts.map((part, i) => (
@@ -499,8 +573,11 @@ function FormBody({
                   index={i}
                   total={parts.length}
                   urlOf={urlOf}
+                  captionOf={captionOf}
+                  onCaption={setCaption}
                   onText={(text) => patchPart(part.id, { text })}
                   onKind={(kind) => patchPart(part.id, { kind })}
+                  onLayout={(layout) => patchPart(part.id, { layout })}
                   onAddPhotos={(files) => addPhotosToPart(part.id, files)}
                   onRemovePhoto={deletePhoto}
                   onMove={(dir) => movePart(part.id, dir)}
@@ -515,11 +592,13 @@ function FormBody({
           <Section
             step={4}
             title="Photos at the end (optional)"
-            help={`These show as a photo gallery at the bottom of the story. ${ALLOWED_LABEL} only, up to 25MB each.`}
+            help={`These show as a photo gallery at the bottom of the story. Add a short description to each one. ${ALLOWED_LABEL} only, up to 25MB each.`}
           >
             <PhotoStrip
               refs={endRefs}
               urlOf={urlOf}
+              captionOf={captionOf}
+              onCaption={setCaption}
               onAdd={addPhotosAtEnd}
               onRemove={deletePhoto}
             />
@@ -547,7 +626,7 @@ function FormBody({
                 category: category.trim(),
                 published_at: publishedAt,
                 excerpt: excerpt.trim(),
-                content: serializeParts(parts, numberOf),
+                content: serializeParts(parts, numberOf, captions, endRefs),
                 is_featured: isFeatured,
                 cover,
                 files: pool.map((p) => p.file),
@@ -605,38 +684,50 @@ function Section({
 function PhotoStrip({
   refs,
   urlOf,
+  captionOf,
+  onCaption,
   onAdd,
   onRemove,
 }: {
   refs: Ref[];
   urlOf: (r: Ref) => string | null;
+  captionOf: (r: Ref) => string;
+  onCaption: (r: Ref, text: string) => void;
   onAdd: (files: File[]) => void;
   onRemove: (r: Ref) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-start gap-3">
       {refs.map((r) => {
         const url = urlOf(r);
         return (
-          <div
-            key={refKey(r)}
-            className="relative h-20 w-20 overflow-hidden rounded-lg bg-white ring-1 ring-black/10"
-          >
-            {url && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={url} alt="" className="h-full w-full object-cover" />
-            )}
-            <button
-              type="button"
-              onClick={() => onRemove(r)}
-              title="Remove this photo"
-              aria-label="Remove this photo"
-              className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white hover:bg-red-600"
-            >
-              <X className="h-3 w-3" />
-            </button>
+          <div key={refKey(r)} className="w-36">
+            <div className="relative h-24 w-36 overflow-hidden rounded-lg bg-white ring-1 ring-black/10">
+              {url && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={url} alt="" className="h-full w-full object-cover" />
+              )}
+              <button
+                type="button"
+                onClick={() => onRemove(r)}
+                title="Remove this photo"
+                aria-label="Remove this photo"
+                className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white hover:bg-red-600"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+            <input
+              type="text"
+              maxLength={150}
+              value={captionOf(r)}
+              onChange={(e) => onCaption(r, e.target.value)}
+              placeholder="Short description…"
+              aria-label="Photo description"
+              className="mt-1.5 w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-800 placeholder:text-gray-400 focus:border-gray-500 focus:outline-none"
+            />
           </div>
         );
       })}
@@ -644,7 +735,7 @@ function PhotoStrip({
       <button
         type="button"
         onClick={() => fileRef.current?.click()}
-        className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-gray-300 bg-white text-[11px] font-medium text-gray-500 hover:border-[#0b5a32] hover:text-[#0b5a32]"
+        className="flex h-24 w-24 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-gray-300 bg-white text-[11px] font-medium text-gray-500 hover:border-[#0b5a32] hover:text-[#0b5a32]"
       >
         <ImagePlus className="h-5 w-5" />
         Add photos
@@ -676,8 +767,11 @@ function PartCard({
   index,
   total,
   urlOf,
+  captionOf,
+  onCaption,
   onText,
   onKind,
+  onLayout,
   onAddPhotos,
   onRemovePhoto,
   onMove,
@@ -688,8 +782,11 @@ function PartCard({
   index: number;
   total: number;
   urlOf: (r: Ref) => string | null;
+  captionOf: (r: Ref) => string;
+  onCaption: (r: Ref, text: string) => void;
   onText: (t: string) => void;
   onKind: (k: TextKind) => void;
+  onLayout: (l: Layout) => void;
   onAddPhotos: (files: File[]) => void;
   onRemovePhoto: (r: Ref) => void;
   onMove: (dir: -1 | 1) => void;
@@ -763,12 +860,40 @@ function PartCard({
       />
 
       <div className="mt-3 rounded-lg bg-gray-50 p-3">
-        <p className="mb-2 text-xs font-medium text-gray-600">
-          Photos shown under this paragraph (optional)
-        </p>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-medium text-gray-600">
+            Photos shown under this paragraph (optional)
+          </p>
+          {part.refs.length > 0 && (
+            <div
+              role="radiogroup"
+              aria-label="Photo layout"
+              className="flex overflow-hidden rounded-md border border-gray-200 bg-white text-xs font-medium"
+            >
+              {(["full", "gallery"] as const).map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  role="radio"
+                  aria-checked={part.layout === l}
+                  onClick={() => onLayout(l)}
+                  className={`px-2.5 py-1 ${
+                    part.layout === l
+                      ? "bg-gray-900 text-white"
+                      : "text-gray-600 hover:bg-gray-100"
+                  }`}
+                >
+                  {l === "full" ? "Full size" : "Gallery"}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <PhotoStrip
           refs={part.refs}
           urlOf={urlOf}
+          captionOf={captionOf}
+          onCaption={onCaption}
           onAdd={onAddPhotos}
           onRemove={onRemovePhoto}
         />
