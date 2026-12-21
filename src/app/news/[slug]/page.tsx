@@ -30,8 +30,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // `||` so an empty string also falls back to the first gallery photo.
   const image =
     article.cover?.trim() || article.gallery.find((g) => g?.trim()) || null;
+
+  // Always served as a 1200x630 optimized JPEG through /api/og.
   const images = image
-    ? [{ url: absolute(image), alt: article.title }]
+    ? [
+        {
+          url: `${SITE_URL}/api/og?src=${encodeURIComponent(absolute(image))}`,
+          width: 1200,
+          height: 630,
+          alt: article.title,
+        },
+      ]
     : undefined;
 
   const url = `${SITE_URL}/news/${article.slug}`;
