@@ -2,7 +2,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { NewsGallery } from "@/components/news/NewsGallery";
 import { FitImage } from "@/components/news/FitImage";
 import { ArticleBody } from "@/components/news/ArticleBody";
@@ -27,17 +27,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!article) return { title: "Story not found" };
 
   const description = article.excerpt ?? undefined;
-  const image = article.cover ?? article.gallery[0] ?? null;
+  // `||` so an empty string also falls back to the first gallery photo.
+  const image =
+    article.cover?.trim() || article.gallery.find((g) => g?.trim()) || null;
   const images = image
     ? [{ url: absolute(image), alt: article.title }]
     : undefined;
 
+  const url = `${SITE_URL}/news/${article.slug}`;
+
   return {
     title: article.title,
     description,
+    alternates: { canonical: url },
     openGraph: {
       type: "article",
-      url: `${SITE_URL}/news/${article.slug}`,
+      url,
       title: article.title,
       description,
       siteName: "Quanta Paper Corporation",
@@ -70,6 +75,9 @@ export default async function NewsArticlePage({ params }: Props) {
   const { slug } = await params;
   const [article, all] = await Promise.all([getNewsBySlug(slug), getNews()]);
   if (!article) notFound();
+
+  // Old link (the title was renamed) -> 301 to the current URL.
+  if (article.slug !== slug) permanentRedirect(`/news/${article.slug}`);
 
   const { blocks, rest } = parseStory(
     article.content ?? "",

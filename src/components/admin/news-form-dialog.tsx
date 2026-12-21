@@ -485,7 +485,7 @@ function FormBody({
           <Section step={1} title="Basic info">
             <Field
               label="Title"
-              hint="The page URL (slug) is generated from this automatically."
+              hint="The page URL (slug) follows the title automatically. Old links keep working."
             >
               <input
                 className={input}
