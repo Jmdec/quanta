@@ -32,12 +32,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     article.cover?.trim() || article.gallery.find((g) => g?.trim()) || null;
 
   // Always served as a 1200x630 optimized JPEG through /api/og.
- const images = image
+const images = image
     ? [
         {
-          url: `${SITE_URL}/api/og?src=${encodeURIComponent(absolute(image))}&v=2`,
-          width: 1200,
-          height: 630,
+          url: `${SITE_URL}/api/og?src=${encodeURIComponent(absolute(image))}&v=3`,
+          width: 2400,
+          height: 1260,
           alt: article.title,
         },
       ]

@@ -33,10 +33,11 @@ export async function GET(req: NextRequest) {
     console.log("OG source:", meta.width, "x", meta.height, src);
 
     const out = await sharp(buffer)
-      .rotate() // respect phone EXIF orientation
-      .resize(1200, 630, { fit: "cover", position: "attention" })
-      .jpeg({ quality: 92, chromaSubsampling: "4:4:4", mozjpeg: true })
-      .toBuffer();
+  .rotate()
+  .resize(2400, 1260, { fit: "cover", position: "top" })
+  .sharpen({ sigma: 0.6 })
+  .jpeg({ quality: 90, chromaSubsampling: "4:4:4", mozjpeg: true })
+  .toBuffer();
 
     return new NextResponse(new Uint8Array(out), {
       headers: {
