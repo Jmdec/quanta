@@ -11,12 +11,45 @@ import { parseStory } from "@/lib/news-story";
 
 type Props = { params: Promise<{ slug: string }> };
 
+const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.quantapapercorporation.com"
+).replace(/\/$/, "");
+
+// Facebook & co. need an absolute, public image URL.
+const absolute = (url: string) =>
+  /^https?:\/\//i.test(url)
+    ? url
+    : `${SITE_URL}${url.startsWith("/") ? "" : "/"}${url}`;
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const article = await getNewsBySlug(slug);
+  if (!article) return { title: "Story not found" };
+
+  const description = article.excerpt ?? undefined;
+  const image = article.cover ?? article.gallery[0] ?? null;
+  const images = image
+    ? [{ url: absolute(image), alt: article.title }]
+    : undefined;
+
   return {
-    title: article?.title ?? "Story not found",
-    description: article?.excerpt ?? undefined,
+    title: article.title,
+    description,
+    openGraph: {
+      type: "article",
+      url: `${SITE_URL}/news/${article.slug}`,
+      title: article.title,
+      description,
+      siteName: "Quanta Paper Corporation",
+      publishedTime: article.date,
+      images,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: article.title,
+      description,
+      images: images?.map((i) => i.url),
+    },
   };
 }
 
