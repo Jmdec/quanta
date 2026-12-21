@@ -60,6 +60,12 @@ export default async function NewsArticlePage({ params }: Props) {
           <article className="min-w-0">
             {/* Heading: category, title, date (copied from the reference) */}
             <header>
+              <Link
+                href="/news"
+                className="mb-6 inline-block text-xs font-bold text-[#1B3F34] hover:text-[#0B6E3E]"
+              >
+                ← Back to News &amp; Events
+              </Link>
               <p className="text-sm font-bold text-[#0B6E3E]">
                 {article.category}
               </p>
