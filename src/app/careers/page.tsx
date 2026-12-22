@@ -6,9 +6,10 @@ import { CareersCta } from "@/components/careers/CareersCta";
 import { JobListingsSkeleton } from "@/components/skeleton/CareersSkeleton";
 
 export const metadata: Metadata = {
-  title: "Careers At Quanta | Quanta Paper Corporation",
+  title: "Careers",
   description:
-    "At Quanta, we offer employment opportunities to deserving individuals who possess the required competencies and character expected of a Quanta employee. Join the Quanta family and grow with us.",
+    "Explore job openings at Quanta Paper Corporation. Join the Quanta family and grow with us.",
+  alternates: { canonical: "/careers" },
 };
 
 // The page now uses the site-wide font like the rest of the redesign, so the

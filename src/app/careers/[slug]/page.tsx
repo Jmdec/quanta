@@ -47,10 +47,14 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const job = await getJobBySlug(slug);
-  if (!job) return { title: "Job Not Found | Quanta Paper Corporation" };
+  if (!job) return { title: "Job Not Found" };
+
   return {
-    title: `${job.title} | Quanta Paper Corporation`,
-    description: job.summary ?? `${job.title} opening at ${job.location}.`,
+    title: job.title,
+    description:
+      job.summary?.trim() ||
+      `${job.title} opening at Quanta Paper Corporation, ${job.location}.`,
+    alternates: { canonical: `/careers/${job.slug}` },
   };
 }
 
