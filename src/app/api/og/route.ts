@@ -1,4 +1,3 @@
-// app/api/og/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 
