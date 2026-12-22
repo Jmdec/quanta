@@ -1,4 +1,5 @@
 // File: app/page.tsx
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Hero } from "@/components/sections/hero";
 import { SolutionsPicker } from "@/components/sections/solutions-picker";
@@ -14,6 +15,11 @@ import { CustomerFeedback } from "@/components/sections/customer-feedback";
 import { Certifications } from "@/components/sections/certifications";
 import { Newsroom } from "@/components/sections/newsroom";
 import { CtaBanner } from "@/components/sections/cta-banner";
+
+// Title and description are inherited from app/layout.tsx
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 export default function Home() {
   return (

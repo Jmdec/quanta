@@ -1,3 +1,5 @@
+// File: app/brands/page.tsx
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BrandsHero } from "@/components/brands/Hero";
 import { PortfolioMarquee } from "@/components/brands/PortfolioMarquee";
@@ -6,6 +8,13 @@ import { InstitutionalProductsShowcase } from "@/components/brands/Institutional
 import { QStoreCta } from "@/components/brands/QStoreCta";
 import { getBrandsGroupedByCategory } from "@/lib/brands";
 import { BrandsShowcaseSkeleton } from "@/components/skeleton/BrandSkeleton";
+
+export const metadata: Metadata = {
+  title: "Tissue Paper Brands & Institutional Products",
+  description:
+    "Explore Quanta Paper's tissue and paper brands for Filipino homes, plus institutional products for businesses.",
+  alternates: { canonical: "/brands" },
+};
 
 // getBrandsGroupedByCategory() is called by several sections below. Next dedupes
 // identical fetch() calls within one render, so this is still a single request.
