@@ -5,7 +5,12 @@ import Image from "next/image";
 import { NewsList } from "@/components/news/NewsList";
 import { getNews, formatDate } from "@/lib/news";
 
-export const metadata: Metadata = { title: "News & Events" };
+export const metadata: Metadata = {
+  title: "News & Events",
+  description:
+    "Company milestones, community initiatives, celebrations and employee stories from Quanta Paper Corporation.",
+  alternates: { canonical: "/news" },
+};
 
 export default async function NewsPage() {
   const articles = await getNews();

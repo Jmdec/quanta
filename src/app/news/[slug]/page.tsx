@@ -26,7 +26,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const article = await getNewsBySlug(slug);
   if (!article) return { title: "Story not found" };
 
-  const description = article.excerpt ?? undefined;
+  const description =
+    article.excerpt?.trim() ||
+    `${article.title}: a story from the Quanta Paper newsroom.`;
   // `||` so an empty string also falls back to the first gallery photo.
   const image =
     article.cover?.trim() || article.gallery.find((g) => g?.trim()) || null;

@@ -16,10 +16,12 @@ const body = Roboto({
   variable: "--font-body",
 });
 
+// File: app/about/page.tsx
 export const metadata: Metadata = {
-  title: "About Us | Quanta Paper Corporation",
+  title: "About Us",
   description:
     "Established in 2003, Quanta Paper Corporation is built on quality, sustainability, and care for the Filipino household.",
+  alternates: { canonical: "/about" },
 };
 
 // Bagong data mula sa admin pagkalipas ng max 30 seconds
