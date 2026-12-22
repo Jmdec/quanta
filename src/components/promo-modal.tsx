@@ -6,7 +6,15 @@ import { X } from "lucide-react";
 import { getRemoteImageUrl } from "@/lib/image-url";
 import type { PromoBanner } from "@/types/promo-banner";
 
-type Shown = PromoBanner & { src: string };
+type Shown = { src: string; title: string; link_url: string | null };
+
+// Shown only when the database has no banners at all.
+// The file stays in /public.
+const FALLBACK: Shown = {
+  src: "/POP-UP-BANNER.png",
+  title: "Tissuemarket is now online — visit tissuemarket.com",
+  link_url: "https://www.tissuemarket.com",
+};
 
 export function PromoModal() {
   const [banner, setBanner] = useState<Shown | null>(null);
@@ -14,28 +22,41 @@ export function PromoModal() {
   useEffect(() => {
     let cancelled = false;
 
+    // Opens only after the image has loaded, once per cookie lifetime.
+    function show(next: Shown, cookie: string, minutes: number) {
+      if (cancelled || document.cookie.includes(`${cookie}=`)) return;
+      const img = new window.Image();
+      img.onload = () => {
+        if (cancelled) return;
+        setBanner(next);
+        document.cookie = `${cookie}=1; max-age=${minutes * 60}; path=/; SameSite=Lax`;
+      };
+      img.src = next.src;
+    }
+
     async function load() {
       try {
         const res = await fetch("/api/promo-banner", { cache: "no-store" });
         const json = await res.json();
-        const data: PromoBanner | null = json.success ? json.data : null;
-        if (!data) return;
+        if (!json.success) return;
 
-        // New or edited banner = new cookie, so it shows right away.
-        const cookie = `promo_${data.id}_${Date.parse(data.updated_at)}`;
-        if (document.cookie.includes(`${cookie}=`)) return;
+        const data: PromoBanner | null = json.data;
+        if (!data) {
+          // Banners exist but none is live = no pop-up.
+          if (!json.has_banners) show(FALLBACK, "promoModalShown", 5);
+          return;
+        }
 
         const src = getRemoteImageUrl(data.image);
         if (!src) return;
 
-        // Open only after the image has loaded (no empty modal).
-        const img = new window.Image();
-        img.onload = () => {
-          if (cancelled) return;
-          setBanner({ ...data, src });
-          document.cookie = `${cookie}=1; max-age=${data.interval_minutes * 60}; path=/; SameSite=Lax`;
-        };
-        img.src = src;
+        // New or edited banner = new cookie, so it shows right away.
+        const cookie = `promo_${data.id}_${Date.parse(data.updated_at)}`;
+        show(
+          { src, title: data.title, link_url: data.link_url },
+          cookie,
+          data.interval_minutes,
+        );
       } catch {
         // A promo must never break the page.
       }
