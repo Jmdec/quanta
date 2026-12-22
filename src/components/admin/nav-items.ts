@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Info,
   ScrollText, // NEW
+  Megaphone,
   type LucideIcon,
 } from "lucide-react";
 
@@ -40,6 +41,13 @@ export const navItems: NavItem[] = [
     href: "/admin/job-applications",
     icon: ClipboardList,
     permission: "job-applications.view",
+  },
+  // Website pop-up banner
+  {
+    label: "Pop-up Banner",
+    href: "/admin/popup-banner",
+    icon: Megaphone,
+    permission: "promo-banner.view",
   },
   {
     label: "Group of Companies",

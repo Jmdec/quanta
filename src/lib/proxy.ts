@@ -12,14 +12,20 @@ export async function proxy(
   try {
     const auth = opts.auth ? await authHeaders() : {};
     const hasBody = opts.body !== undefined;
+    const isForm = opts.body instanceof FormData;
+    const headers = new Headers({ Accept: "application/json", ...auth });
+    // For FormData, fetch must set Content-Type itself (it adds the boundary).
+    if (isForm) headers.delete("Content-Type");
+    else if (hasBody) headers.set("Content-Type", "application/json");
+
     const res = await fetch(`${getApiUrl()}${path}`, {
       method: opts.method ?? "GET",
-      headers: {
-        Accept: "application/json",
-        ...(hasBody && { "Content-Type": "application/json" }),
-        ...auth,
-      },
-      body: hasBody ? JSON.stringify(opts.body) : undefined,
+      headers,
+      body: isForm
+        ? (opts.body as FormData)
+        : hasBody
+          ? JSON.stringify(opts.body)
+          : undefined,
       cache: "no-store",
     });
     return await forwardJson(res);
